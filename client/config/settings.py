@@ -1,0 +1,31 @@
+import os
+import platform
+import socket
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+SERVER_HOST = os.getenv("PRAS_SERVER_HOST", "127.0.0.1")
+SERVER_PORT = int(os.getenv("PRAS_SERVER_PORT", "8888"))
+
+AGENT_ID = os.getenv("PRAS_AGENT_ID", "AGENT_001")
+
+SHARED_TOKEN = os.getenv("PRAS_SHARED_TOKEN")
+
+CERTIFICATE_FILE = BASE_DIR.parent / "certificates" / "server.crt"
+
+HEARTBEAT_INTERVAL = 20
+RECONNECT_DELAY = 5
+HOSTNAME = socket.gethostname()
+OPERATING_SYSTEM = platform.system()
+OS_VERSION = platform.version()
+ARCHITECTURE = platform.machine()
+
+CLIENT_TRANSFER_ROOT = (
+    Path(__file__).resolve().parents[2] / "storage" / "client_transfers"
+)
+
+MAX_TRANSFER_SIZE = 10 * 1024 * 1024
+TRANSFER_CHUNK_SIZE = 64 * 1024
+
+CLIENT_TRANSFER_ROOT.mkdir(parents=True, exist_ok=True)

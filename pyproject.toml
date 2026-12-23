@@ -1,0 +1,57 @@
+[project]
+name = "rat"
+version = "0.1.0"
+description = "Plateforme de supervision et d'administration"
+authors = [
+    {name = "Your Name",email = "you@example.com"}
+]
+readme = "README.md"
+requires-python = ">=3.14,<4.0"
+dependencies = [
+    "cryptography (>=51.0.1,<52.0.0)",
+    "psutil (>=7.2.2,<8.0.0)"
+]
+
+
+[build-system]
+requires = ["poetry-core>=2.0.0,<3.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[dependency-groups]
+dev = [
+    "pytest (>=9.2.0,<10.0.0)",
+    "ruff (>=0.17.8,<0.18.0)",
+    "pre-commit (>=4.7.0,<5.0.0)",
+    "pytest-asyncio (>=1.5.0,<2.0.0)"
+]
+
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+exclude = [
+    "venv",
+    ".venv",
+    "__pycache__",
+    "storage",
+    "certificates",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "W",
+    "I",
+    "UP",
+    "B",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests", "."]

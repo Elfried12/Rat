@@ -1,0 +1,200 @@
+class CommandHandler:
+    def __init__(self, server):
+        self.server = server
+        self.selected_agent = None
+        self.running = True
+
+    def execute(self, command):
+        parts = command.strip().split()
+
+        if not parts:
+            return
+
+        action = parts[0].lower()
+        arguments = parts[1:]
+
+        if action == "help":
+            from server.interface.formatter import show_help
+
+            show_help()
+
+        elif action == "sessions":
+            from server.interface.formatter import show_sessions
+
+            show_sessions(self.server.sessions.list_sessions())
+
+        elif action == "interact":
+            self._interact(arguments)
+
+        elif action == "info":
+            self._show_info()
+
+        elif action == "requests":
+            self._show_transfer_requests()
+
+        elif action == "approve":
+            self._approve_transfer(arguments)
+
+        elif action == "deny":
+            self._deny_transfer(arguments)
+
+        elif action == "back":
+            self.selected_agent = None
+            print("[*] Returned to main console.")
+
+        elif action == "exit":
+            self.running = False
+
+        else:
+            print(f"[!] Unknown command: {action}")
+            print("[*] Type 'help' to see available commands.")
+
+    def _interact(self, arguments):
+        if len(arguments) != 1:
+            print("[!] Usage: interact <agent_id>")
+            return
+
+        agent_id = arguments[0]
+        session = self.server.sessions.get_session(agent_id)
+
+        if session is None:
+            print(f"[!] Agent not found: {agent_id}")
+            return
+
+        self.selected_agent = agent_id
+
+        print(f"[+] Selected agent: {agent_id}")
+        print("[*] Type 'info' to inspect the session or 'back' to return.")
+
+    def _show_info(self):
+        if not self.selected_agent:
+            print("[!] Select an agent first using 'interact <agent_id>'.")
+            return
+
+        session = self.server.sessions.get_session(self.selected_agent)
+
+        if session is None:
+            print("[!] This agent is no longer connected.")
+            self.selected_agent = None
+            return
+
+        from server.interface.formatter import show_agent_info
+
+        show_agent_info(session)
+
+    def _show_transfer_requests(self):
+        requests = self.server.transfer_authorization.requests
+
+        print("\n========== TRANSFER REQUESTS ==========")
+
+        if not requests:
+            print("[*] Aucune demande de transfert.")
+            print("=======================================")
+            return
+
+        for request in requests.values():
+            print(f"\nRequest ID : {request.request_id}")
+            print(f"Agent      : {request.agent_id}")
+            print(f"Session    : {request.session_id}")
+            print(f"Filename   : {request.filename}")
+            print(f"Size       : {request.expected_size} bytes")
+            print(f"SHA-256    : {request.expected_sha256}")
+            print(f"Status     : {request.status}")
+            print(f"Expires    : {request.expires_at.isoformat()}")
+
+        print("\n=======================================")
+
+    def _approve_transfer(self, arguments):
+        if len(arguments) != 1:
+            print("[!] Usage: approve <request_id>")
+            return
+
+        request_id = arguments[0]
+        request = self.server.transfer_authorization.get_request(request_id)
+
+        if request is None:
+            print("[!] Demande inconnue.")
+            return
+
+        if request.status != "Pending":
+            print(f"[!] Demande indisponible : {request.status}")
+            return
+
+        if self.server.sessions.get_session(request.agent_id) is None:
+            print("[!] Agent déconnecté.")
+            return
+
+        confirmation = (
+            input(f"Confirmer l'approbation de {request_id} ? (oui/non) : ")
+            .strip()
+            .lower()
+        )
+
+        if confirmation != "oui":
+            print("[*] Approbation annulée.")
+            return
+
+        try:
+            self.server.transfer_authorization.approve(
+                request_id,
+                operator_confirmed=True,
+            )
+
+            if not self.server.schedule_transfer_decision(
+                request,
+                approved=True,
+            ):
+                request.status = "Pending"
+                print("[!] Impossible de transmettre la décision.")
+                return
+
+            print("[+] Demande approuvée.")
+            print("[*] En attente de la confirmation locale du client.")
+
+        except (ValueError, PermissionError, TimeoutError) as error:
+            print(f"[!] Approbation impossible : {error}")
+
+    def _deny_transfer(self, arguments):
+        if len(arguments) != 1:
+            print("[!] Usage: deny <request_id>")
+            return
+
+        request_id = arguments[0]
+        request = self.server.transfer_authorization.get_request(request_id)
+
+        if request is None:
+            print("[!] Demande inconnue.")
+            return
+
+        if request.status != "Pending":
+            print(f"[!] Demande indisponible : {request.status}")
+            return
+
+        confirmation = (
+            input(f"Confirmer le refus de {request_id} ? (oui/non) : ").strip().lower()
+        )
+
+        if confirmation != "oui":
+            print("[*] Refus annulé.")
+            return
+
+        try:
+            self.server.transfer_authorization.deny(
+                request_id,
+                operator_confirmed=True,
+            )
+
+            if not self.server.schedule_transfer_decision(
+                request,
+                approved=False,
+            ):
+                print(
+                    "[!] Demande refusée localement, "
+                    "mais notification au client impossible."
+                )
+                return
+
+            print("[+] Demande refusée et notification envoyée.")
+
+        except (ValueError, PermissionError, TimeoutError) as error:
+            print(f"[!] Refus impossible : {error}")

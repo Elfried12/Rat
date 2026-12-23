@@ -1,0 +1,60 @@
+
+# Environnements virtuels
+venv/
+.venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.python-version
+
+# Tests et couverture
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Ruff
+.ruff_cache/
+
+# Pre-commit
+.pre-commit-cache/
+
+# Poetry
+poetry.toml
+
+# Secrets et variables d'environnement
+.env
+.env.*
+!.env.example
+
+# Clés privées et certificats personnels
+certificates/*.key
+certificates/*.p12
+certificates/*.pfx
+
+# Journaux
+*.log
+server/logs/
+
+# Fichiers générés par les transferts
+storage/transfers/*
+!storage/transfers/.gitkeep
+storage/client_transfers/*
+!storage/client_transfers/.gitkeep
+
+# Fichiers temporaires
+*.tmp
+*.part
+*.bak
+
+# Éditeurs
+.vscode/
+.idea/
+
+# Windows
+Thumbs.db
+Desktop.ini

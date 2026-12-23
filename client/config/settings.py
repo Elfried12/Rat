@@ -4,7 +4,8 @@ import socket
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-
+CLIENT_LOG_DIR = BASE_DIR / "logs"
+CLIENT_LOG_FILE = CLIENT_LOG_DIR / "client.log"
 SERVER_HOST = os.getenv("PRAS_SERVER_HOST", "127.0.0.1")
 SERVER_PORT = int(os.getenv("PRAS_SERVER_PORT", "8888"))
 

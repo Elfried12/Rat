@@ -1,6 +1,5 @@
 import asyncio
 import base64
-import logging
 
 from client.config.settings import (
     AGENT_ID,
@@ -13,6 +12,7 @@ from client.core.connection import connect_to_server
 from client.modules.file_manager import ClientFileManager
 from client.modules.network_info import get_network_info
 from client.modules.system_info import get_system_info
+from client.services.logger import logger
 from shared.protocol import (
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
@@ -28,8 +28,6 @@ from shared.protocol import (
     receive_message,
     send_message,
 )
-
-logger = logging.getLogger("PRAS_CLIENT")
 
 QUEUE_LIMIT = 100
 HEARTBEAT_TIMEOUT = 10

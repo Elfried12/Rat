@@ -1,12 +1,6 @@
 import asyncio
-import logging
 
 from client.core.client import PRASClient
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)s | %(message)s",
-)
 
 
 async def main():

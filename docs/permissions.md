@@ -5,6 +5,7 @@
 | Opération | Contrôle |
 |---|---|
 | Consultation réseau (`network`) | Consentement local, puis `network.read` |
+| Diagnostics (`run`) | Consentement local, puis `diagnostics.ping` ou `diagnostics.command` |
 | Transfert client vers serveur | `TransferAuthorization` (hors gestionnaire) |
 | Informations système | Envoyées à la connexion, sans demande |
 | Autres permissions | Déclarées, aucune opération ne les utilise encore |
@@ -49,10 +50,13 @@ appel du gestionnaire : son horodatage peut donc être postérieur à l'échéan
 
 | Étape | Émetteur | Message | Contenu |
 |---|---|---|---|
-| 1 | Serveur | `CONSENT_REQUEST` | `request_id`, `permission`, `reason` |
-| 2 | Client | `CONSENT_RESPONSE` | `request_id`, `approved` |
+| 1 | Serveur | `CONSENT_REQUEST` | `request_id`, `permission`, `reason`, `operation_id`, `parameters` |
+| 2 | Client | `CONSENT_RESPONSE` | `request_id`, `approved`, `error` |
 | 3 | Serveur | `NETWORK_INFO_REQUEST` | `request_id` |
 | 4 | Client | `NETWORK_INFO_RESULT` | `request_id`, `network_info` ou `error` |
+
+Un diagnostic utilise `DIAGNOSTIC_REQUEST` et `DIAGNOSTIC_RESULT` aux étapes 3
+et 4 (voir `docs/diagnostics.md`).
 
 `CONSENT_REVOKED` (client, `permission`) signale un accord retiré.
 

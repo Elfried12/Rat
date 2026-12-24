@@ -1,5 +1,8 @@
 """Règles de validation communes au client et au serveur PRAS."""
 
+import ipaddress
+import re
+
 from shared.protocol import MAX_TRANSFER_FILENAME_LENGTH
 
 MAX_FILENAME_LENGTH = MAX_TRANSFER_FILENAME_LENGTH
@@ -40,3 +43,39 @@ def sanitize_text(value: object, max_length: int = 128) -> str:
         character if character.isprintable() else "?"
         for character in value[:max_length]
     )
+
+
+def sanitize_output(value: object, max_length: int) -> str:
+    """Comme `sanitize_text`, mais conserve les retours à la ligne."""
+
+    if not isinstance(value, str):
+        return "Unknown"
+
+    return "\n".join(
+        sanitize_text(line, max_length)
+        for line in value[:max_length].expandtabs(4).splitlines()
+    )
+
+
+def normalize_destination(destination: object) -> str:
+    """Normalise une adresse IP ou un nom de machine, ou lève ValueError.
+
+    Un nom ne peut pas commencer par "-" : transmis à un programme, il pourrait
+    sinon être pris pour une option.
+    """
+
+    if not isinstance(destination, str) or not 0 < len(destination) <= 253:
+        raise ValueError("Destination invalide.")
+
+    if "%" not in destination:
+        try:
+            return str(ipaddress.ip_address(destination))
+        except ValueError:
+            pass
+
+    label = r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+
+    if not re.fullmatch(rf"{label}(\.{label})*", destination):
+        raise ValueError("Destination invalide.")
+
+    return destination.lower()

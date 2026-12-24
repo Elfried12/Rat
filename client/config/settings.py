@@ -13,6 +13,18 @@ AGENT_ID = os.getenv("PRAS_AGENT_ID", "AGENT_001")
 
 SHARED_TOKEN = os.getenv("PRAS_SHARED_TOKEN")
 
+# Destinations que les diagnostics réseau peuvent viser depuis ce poste.
+# Liste fixée ici, côté client : le serveur ne peut pas l'élargir.
+DIAGNOSTIC_DESTINATIONS = [
+    "127.0.0.1",
+    SERVER_HOST,
+    *(
+        destination.strip()
+        for destination in os.getenv("PRAS_DIAGNOSTIC_DESTINATIONS", "").split(",")
+        if destination.strip()
+    ),
+]
+
 CERTIFICATE_FILE = BASE_DIR.parent / "certificates" / "server.crt"
 
 HEARTBEAT_INTERVAL = 20

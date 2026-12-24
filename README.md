@@ -17,6 +17,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Surveillance de l'état des connexions par heartbeat.
 - Collecte d'informations système à la connexion.
 - Consultation du réseau à la demande, après accord de l'utilisateur local.
+- Diagnostics prédéfinis avec accord local (voir `docs/diagnostics.md`).
 - Transfert de fichiers avec demande et validation explicites.
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.
@@ -141,6 +142,7 @@ Le serveur et le client utilisent notamment les variables suivantes :
 | PRAS_SERVER_PORT | Port du serveur côté client |
 | PRAS_AGENT_ID | Identifiant du client |
 | PRAS_SHARED_TOKEN | Secret partagé d'authentification |
+| PRAS_DIAGNOSTIC_DESTINATIONS | Destinations de diagnostic supplémentaires, côté client, séparées par des virgules |
 
 Le secret partagé doit être configuré de manière sécurisée et ne doit jamais être publié dans le dépôt.
 

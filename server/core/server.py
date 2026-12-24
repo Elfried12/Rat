@@ -30,6 +30,7 @@ from shared.protocol import (
     MAX_TRANSFER_CHUNK_SIZE,
     MESSAGE_CONSENT_RESPONSE,
     MESSAGE_CONSENT_REVOKED,
+    MESSAGE_DIAGNOSTIC_RESULT,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
@@ -572,6 +573,7 @@ class PRASServer:
 
                 elif message_type in {
                     MESSAGE_CONSENT_RESPONSE,
+                    MESSAGE_DIAGNOSTIC_RESULT,
                     MESSAGE_NETWORK_INFO_RESULT,
                 }:
                     self.remote_operations.handle_reply(session, message)

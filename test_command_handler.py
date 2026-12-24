@@ -207,3 +207,32 @@ async def test_network_passes_the_reason(server):
     server.remote_operations.start_network_read.assert_called_once_with(
         server.sessions.get_session(AGENT_ID), "panne Wifi bureau"
     )
+
+
+async def test_diagnostics_lists_the_catalogue(server, capsys):
+    await CommandHandler(server).execute("diagnostics")
+
+    output = capsys.readouterr().out
+    assert all(f"run {name}" in output for name in ("ping", "dns", "port", "disk"))
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("run", "Usage"),
+        ("run shell whoami", "Diagnostic inconnu"),
+        ("run ping", "Usage"),
+        ("run ping 127.0.0.1 -t", "Usage"),
+        ("run ping --help", "Destination invalide"),
+        ("run port 127.0.0.1 99999", "Port invalide"),
+    ],
+)
+async def test_invalid_diagnostic_is_not_sent(server, capsys, command, expected):
+    server.remote_operations = MagicMock()
+    handler = CommandHandler(server)
+
+    await handler.execute(f"interact {AGENT_ID}")
+    await handler.execute(command)
+
+    assert expected in capsys.readouterr().out
+    server.remote_operations.start_diagnostic.assert_not_called()

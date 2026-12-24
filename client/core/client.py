@@ -3,25 +3,33 @@ import base64
 
 from client.config.settings import (
     AGENT_ID,
+    DIAGNOSTIC_DESTINATIONS,
     HEARTBEAT_INTERVAL,
     RECONNECT_DELAY,
     SHARED_TOKEN,
     TRANSFER_CHUNK_SIZE,
 )
 from client.core.connection import connect_to_server
+from client.modules.diagnostics import (
+    DestinationNotAllowedError,
+    DiagnosticRunner,
+)
 from client.modules.file_manager import ClientFileManager
 from client.modules.network_info import get_network_info
 from client.modules.system_info import get_system_info
-from client.services.consent_manager import (
-    PERMISSION_DESCRIPTIONS,
-    LocalConsentManager,
-)
+from client.services.consent_manager import LocalConsentManager
 from client.services.logger import logger
+from shared.diagnostics import describe_operation
 from shared.protocol import (
     CONSENT_REQUEST_TIMEOUT,
+    ERROR_CONSENT_MISSING,
+    ERROR_DESTINATION_NOT_ALLOWED,
+    ERROR_OPERATION_FAILED,
     MESSAGE_CONSENT_REQUEST,
     MESSAGE_CONSENT_RESPONSE,
     MESSAGE_CONSENT_REVOKED,
+    MESSAGE_DIAGNOSTIC_REQUEST,
+    MESSAGE_DIAGNOSTIC_RESULT,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
@@ -45,6 +53,7 @@ HEARTBEAT_TIMEOUT = 10
 
 CONTROL_MESSAGES = {
     MESSAGE_CONSENT_REQUEST,
+    MESSAGE_DIAGNOSTIC_REQUEST,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
@@ -80,7 +89,8 @@ class PRASClient:
         self.send_lock = asyncio.Lock()
 
         self.file_manager = ClientFileManager()
-        self.consents = LocalConsentManager()
+        self.diagnostics = DiagnosticRunner(DIAGNOSTIC_DESTINATIONS)
+        self.consents = LocalConsentManager(diagnostics=self.diagnostics)
 
         self.outgoing_file = None
         self.pending_request_id = None
@@ -289,6 +299,9 @@ class PRASClient:
         elif message_type == MESSAGE_NETWORK_INFO_REQUEST:
             await self._handle_network_info_request(message)
 
+        elif message_type == MESSAGE_DIAGNOSTIC_REQUEST:
+            await self._handle_diagnostic_request(message)
+
         elif message_type == "TRANSFER_REQUESTED":
             request_id = message.get("request_id")
 
@@ -422,26 +435,35 @@ class PRASClient:
 
         except (ValueError, PermissionError) as error:
             logger.warning("Consent request rejected: %s", error)
-            await self._send_consent_response(message.get("request_id"), False)
+            await self._send_consent_response(
+                message.get("request_id"),
+                False,
+                error=(
+                    ERROR_DESTINATION_NOT_ALLOWED
+                    if isinstance(error, DestinationNotAllowedError)
+                    else None
+                ),
+            )
             return
 
         logger.info("Consent requested by operator: %s", request.permission)
 
         print("\n========== DEMANDE DE L'OPÉRATEUR ==========")
-        print(f"Action    : {PERMISSION_DESCRIPTIONS[request.permission]}")
+        print(f"Action    : {request.description}")
         print(f"Motif     : {request.reason or 'non précisé'}")
-        print(f"Durée     : lectures autorisées pendant {PERMISSION_DURATION} s")
+        print(f"Durée     : accord valable {PERMISSION_DURATION} s")
         print(f"Accepter  : accept {request.number}")
         print(f"Refuser   : refuse {request.number}")
         print(f"Sans réponse sous {CONSENT_REQUEST_TIMEOUT} s, la demande est refusée.")
         print("============================================")
 
-    async def _send_consent_response(self, request_id, approved):
+    async def _send_consent_response(self, request_id, approved, error=None):
         await self._send(
             {
                 "type": MESSAGE_CONSENT_RESPONSE,
                 "request_id": request_id,
                 "approved": approved,
+                "error": error,
             }
         )
 
@@ -499,36 +521,88 @@ class PRASClient:
         for request in pending:
             print(f"En attente : {request.number} - {request.permission}")
 
-        for permission, remaining in active.items():
-            print(f"Accord actif : {permission} (encore {remaining:.0f} s)")
+        for (permission, operation_id), remaining in active.items():
+            label = f"{permission} [{operation_id}]" if operation_id else permission
+            print(f"Accord actif : {label} (encore {remaining:.0f} s)")
 
-    async def _handle_network_info_request(self, message):
-        """Collecte le réseau si, et seulement si, l'accord local est actif."""
+    async def _run_with_consent(
+        self, message, result_type, permission, operation_id, announcement, collect
+    ):
+        """Exécute `collect` si, et seulement si, l'accord local est actif.
 
-        result = {
-            "type": MESSAGE_NETWORK_INFO_RESULT,
-            "request_id": message.get("request_id"),
-        }
+        `collect` retourne les champs à envoyer au serveur.
+        """
 
-        if self.consents.is_allowed("network.read"):
-            print("\n[RÉSEAU] L'opérateur consulte la configuration réseau.")
+        result = {"type": result_type, "request_id": message.get("request_id")}
+
+        if self.consents.is_allowed(permission, operation_id):
+            print(f"\n[OPÉRATEUR] {announcement}")
+            logger.info("Operation started: %s", announcement)
 
             try:
-                # Des appels PowerShell peuvent durer plusieurs secondes.
-                network_info = await asyncio.to_thread(get_network_info)
+                fields = await collect()
             except Exception:
-                logger.exception("Network information collection failed.")
-                await self._send({**result, "error": "collection_failed"})
+                logger.exception("Operation failed: %s", announcement)
+                await self._send({**result, "error": ERROR_OPERATION_FAILED})
                 return
 
-            # L'accord a pu être retiré ou expirer pendant la collecte.
-            if self.consents.is_allowed("network.read"):
-                await self._send({**result, "network_info": network_info})
-                logger.info("Network information sent.")
+            # L'accord a pu être retiré ou expirer pendant l'exécution.
+            if self.consents.is_allowed(permission, operation_id):
+                await self._send({**result, **fields})
+                logger.info("Operation result sent: %s", announcement)
                 return
 
-        logger.warning("Network read blocked: no active local consent.")
-        await self._send({**result, "error": "consent_missing"})
+        logger.warning("Operation blocked, no active consent: %s", announcement)
+        await self._send({**result, "error": ERROR_CONSENT_MISSING})
+
+    async def _handle_network_info_request(self, message):
+        async def collect():
+            # Des appels PowerShell peuvent durer plusieurs secondes.
+            return {"network_info": await asyncio.to_thread(get_network_info)}
+
+        await self._run_with_consent(
+            message,
+            MESSAGE_NETWORK_INFO_RESULT,
+            "network.read",
+            None,
+            "Consultation de la configuration réseau.",
+            collect,
+        )
+
+    async def _handle_diagnostic_request(self, message):
+        try:
+            # Validation complète à chaque exécution : l'accord porte sur le
+            # diagnostic, les paramètres peuvent différer de la demande.
+            diagnostic, parameters = self.diagnostics.check(
+                message.get("diagnostic"), message.get("parameters")
+            )
+        except (ValueError, PermissionError) as error:
+            logger.warning("Diagnostic rejected: %s", error)
+            await self._send(
+                {
+                    "type": MESSAGE_DIAGNOSTIC_RESULT,
+                    "request_id": message.get("request_id"),
+                    "error": (
+                        ERROR_DESTINATION_NOT_ALLOWED
+                        if isinstance(error, DestinationNotAllowedError)
+                        else ERROR_OPERATION_FAILED
+                    ),
+                }
+            )
+            return
+
+        async def collect():
+            success, output = await self.diagnostics.run(diagnostic, parameters)
+            return {"success": success, "output": output}
+
+        await self._run_with_consent(
+            message,
+            MESSAGE_DIAGNOSTIC_RESULT,
+            diagnostic.permission,
+            diagnostic.id,
+            f"Diagnostic : {describe_operation(diagnostic, parameters)}",
+            collect,
+        )
 
     async def _request_file(self, filename):
         if not self.connected:
@@ -774,7 +848,7 @@ class PRASClient:
         print("  accept <numéro>  Accepter une demande de l'opérateur")
         print("  refuse <numéro>  Refuser une demande de l'opérateur")
         print("  consents         Afficher les demandes et accords en cours")
-        print("  revoke <perm.>   Retirer un accord, ex. network.read")
+        print("  revoke <perm.>   Retirer un accord, ex. diagnostics.ping")
         print("  status           Afficher l'état du client")
         print("  exit             Quitter le client")
 

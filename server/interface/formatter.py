@@ -13,6 +13,8 @@ Commandes disponibles :
   interact <agent_id>  Sélectionner une session
   info                 Afficher les informations de session
   network [motif]      Consulter le réseau, avec l'accord de l'utilisateur
+  diagnostics          Lister les diagnostics disponibles
+  run <diag.> [param.] Lancer un diagnostic, avec l'accord de l'utilisateur
   back                 Revenir au menu principal
 
   requests             Afficher les demandes de transfert
@@ -46,6 +48,19 @@ def show_sessions(sessions):
         print(f"    Last seen: {session.last_seen}")
 
     print("\n======================================")
+
+
+def show_diagnostics(diagnostics):
+    print("\n========== DIAGNOSTICS ==========")
+
+    for diagnostic in diagnostics:
+        print(f"\nrun {diagnostic.usage}")
+        print(f"  {diagnostic.description}")
+        print(f"  Permission : {diagnostic.permission}")
+        print(f"  Durée max. : {diagnostic.timeout} s")
+
+    print("\nLes destinations autorisées sont fixées sur chaque poste client.")
+    print("=================================")
 
 
 def show_permissions(permissions):

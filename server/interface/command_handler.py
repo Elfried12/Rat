@@ -1,5 +1,7 @@
 import asyncio
 
+from shared.diagnostics import DIAGNOSTICS, get_diagnostic, parse_arguments
+
 
 class CommandHandler:
     """Interprète les commandes de l'opérateur.
@@ -41,6 +43,14 @@ class CommandHandler:
 
         elif action == "network":
             self._read_network(" ".join(arguments))
+
+        elif action == "diagnostics":
+            from server.interface.formatter import show_diagnostics
+
+            show_diagnostics(DIAGNOSTICS.values())
+
+        elif action == "run":
+            self._run_diagnostic(arguments)
 
         elif action == "requests":
             self._show_transfer_requests()
@@ -117,7 +127,31 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_network_read(session, reason):
-            print("[!] Une consultation est déjà en cours pour cet agent.")
+            print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _run_diagnostic(self, arguments):
+        """Lance un diagnostic du catalogue ; le résultat s'affiche à réception."""
+
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not arguments:
+            print("[!] Usage : run <diagnostic> [paramètres]. Voir 'diagnostics'.")
+            return
+
+        try:
+            diagnostic = get_diagnostic(arguments[0].lower())
+            parameters = parse_arguments(diagnostic, arguments[1:])
+        except ValueError as error:
+            print(f"[!] {error}")
+            return
+
+        if not self.server.remote_operations.start_diagnostic(
+            session, diagnostic, parameters
+        ):
+            print("[!] Une opération est déjà en cours pour cet agent.")
 
     def _show_permissions(self):
         from server.interface.formatter import show_permissions

@@ -200,3 +200,23 @@ async def test_only_one_read_at_a_time(lab):
 @pytest.mark.parametrize("permission", [None, "inconnue", ["x"]])
 async def test_invalid_revocation_is_harmless(lab, permission):
     lab.operations.handle_consent_revoked(lab.session, {"permission": permission})
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("destination_not_allowed", "destination_not_allowed"),
+        (None, "local user"),
+        ("texte\x1b libre", "local user"),
+    ],
+)
+async def test_log_tells_who_refused(lab, monkeypatch, error, expected):
+    logger = MagicMock()
+    monkeypatch.setattr(remote_operations, "logger", logger)
+    lab.answers["CONSENT_REQUEST"] = lab.reply(
+        "CONSENT_RESPONSE", approved=False, error=error
+    )
+
+    await lab.operations.read_network(lab.session)
+
+    assert logger.warning.call_args.args[-1] == expected

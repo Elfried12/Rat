@@ -7,6 +7,7 @@ opération. Un serveur défaillant ou compromis ne peut donc pas s'en passer.
 import time
 from dataclasses import dataclass
 
+from client.modules.file_receiver import FileOffer
 from shared.protocol import CONSENT_REQUEST_TIMEOUT, PERMISSION_DURATION
 from shared.validators import sanitize_text
 
@@ -20,22 +21,28 @@ PERMISSION_DESCRIPTIONS = {
 }
 
 
+FILE_RECEPTION = "transfer.server_to_client"
+
+
 @dataclass(frozen=True)
 class ConsentRequest:
     number: int
     request_id: str
     permission: str
-    # Diagnostic visé, ou None si la permission suffit à définir l'opération.
+    # Diagnostic ou transfert visé, ou None si la permission suffit.
     operation_id: str | None
     description: str
     reason: str
     expires_at: float
+    # Fichier proposé, pour une demande de réception.
+    offer: FileOffer | None = None
 
 
 class LocalConsentManager:
-    def __init__(self, clock=time.monotonic, diagnostics=None):
+    def __init__(self, clock=time.monotonic, diagnostics=None, receiver=None):
         self._clock = clock
         self._diagnostics = diagnostics
+        self._receiver = receiver
         # Les numéros ne sont jamais réutilisés : un numéro resté à l'écran
         # ne peut pas désigner une demande plus récente.
         self._last_number = 0
@@ -43,12 +50,30 @@ class LocalConsentManager:
         self._allowed_until = {}
 
     def _identify(self, message):
-        """Retourne (permission, opération, description) d'une demande valide."""
+        """Retourne les champs qui définissent une demande valide."""
 
         permission = message.get("permission")
 
         if isinstance(permission, str) and permission in PERMISSION_DESCRIPTIONS:
-            return permission, None, PERMISSION_DESCRIPTIONS[permission]
+            return {
+                "permission": permission,
+                "operation_id": None,
+                "description": PERMISSION_DESCRIPTIONS[permission],
+            }
+
+        if self._receiver is not None and permission == FILE_RECEPTION:
+            if self._receiver.active_offer:
+                raise PermissionError("A file reception is already active.")
+
+            offer = self._receiver.parse_offer(
+                message.get("operation_id"), message.get("parameters")
+            )
+            return {
+                "permission": permission,
+                "operation_id": offer.transfer_id,
+                "description": self._receiver.describe(offer),
+                "offer": offer,
+            }
 
         if self._diagnostics is not None and message.get("operation_id") is not None:
             diagnostic, parameters = self._diagnostics.check(
@@ -56,8 +81,11 @@ class LocalConsentManager:
             )
 
             if diagnostic.permission == permission:
-                description = self._diagnostics.describe(diagnostic, parameters)
-                return permission, diagnostic.id, description
+                return {
+                    "permission": permission,
+                    "operation_id": diagnostic.id,
+                    "description": self._diagnostics.describe(diagnostic, parameters),
+                }
 
         raise PermissionError("Unsupported permission.")
 
@@ -68,10 +96,15 @@ class LocalConsentManager:
         if not isinstance(request_id, str) or not request_id:
             raise ValueError("Invalid consent request ID.")
 
-        permission, operation_id, description = self._identify(message)
+        details = self._identify(message)
 
+        # Une seule réception proposée à la fois, quel que soit le fichier.
         if any(
-            (request.permission, request.operation_id) == (permission, operation_id)
+            request.permission == details["permission"]
+            and (
+                request.operation_id == details["operation_id"]
+                or request.permission == FILE_RECEPTION
+            )
             for request in self.pending_requests()
         ):
             raise PermissionError("Consent already requested.")
@@ -81,11 +114,9 @@ class LocalConsentManager:
         request = ConsentRequest(
             number=self._last_number,
             request_id=request_id,
-            permission=permission,
-            operation_id=operation_id,
-            description=description,
             reason=sanitize_text(message.get("reason"), max_length=200),
             expires_at=self._clock() + CONSENT_REQUEST_TIMEOUT,
+            **details,
         )
         self._pending[request.number] = request
 
@@ -112,6 +143,13 @@ class LocalConsentManager:
 
     def accept(self, number):
         request = self._take(number)
+
+        # Accord à usage unique : c'est le FileReceiver qui le porte, pour ce
+        # seul fichier. Aucun accord durable n'est enregistré.
+        if request.offer is not None:
+            self._receiver.begin(request.offer)
+            return request
+
         self._allowed_until[(request.permission, request.operation_id)] = (
             self._clock() + PERMISSION_DURATION
         )
@@ -146,6 +184,16 @@ class LocalConsentManager:
             key: end for key, end in self._allowed_until.items() if key[0] != permission
         }
         return was_allowed
+
+    def discard(self, operation_id):
+        """Retire une demande annulée par l'opérateur."""
+
+        for number, request in list(self._pending.items()):
+            if request.operation_id == operation_id:
+                del self._pending[number]
+                return request
+
+        return None
 
     def clear(self):
         """Oublie demandes et accords : ils ne survivent pas à la session."""

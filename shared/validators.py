@@ -10,6 +10,13 @@ MAX_FILENAME_LENGTH = MAX_TRANSFER_FILENAME_LENGTH
 # Séparateurs de chemin et caractères interdits par Windows.
 FORBIDDEN_FILENAME_CHARACTERS = frozenset('/\\<>:"|?*')
 
+# Noms de périphériques Windows, réservés quelle que soit l'extension :
+# écrire dans "nul.txt" n'écrit dans aucun fichier.
+RESERVED_FILENAMES = frozenset(
+    ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"]
+    + [f"{device}{digit}" for device in ("COM", "LPT") for digit in "123456789¹²³"]
+)
+
 
 def is_valid_filename(filename: object) -> bool:
     """Indique si un nom de fichier est simple, borné et affichable sans risque.
@@ -26,6 +33,7 @@ def is_valid_filename(filename: object) -> bool:
         and FORBIDDEN_FILENAME_CHARACTERS.isdisjoint(filename)
         # Couvre aussi "." et "..".
         and not filename.endswith((" ", "."))
+        and filename.split(".")[0].rstrip().upper() not in RESERVED_FILENAMES
     )
 
 

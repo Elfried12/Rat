@@ -52,6 +52,19 @@ class CommandHandler:
         elif action == "run":
             self._run_diagnostic(arguments)
 
+        elif action == "files":
+            from server.interface.formatter import show_outgoing_files
+
+            files = self.server.outgoing_files
+            show_outgoing_files(files.root, files.list_files())
+
+        elif action == "push":
+            # Texte brut : un nom de fichier peut contenir des espaces.
+            self._push_file(command.strip()[len(action) :].strip())
+
+        elif action == "cancel":
+            self._cancel_push()
+
         elif action == "requests":
             self._show_transfer_requests()
 
@@ -152,6 +165,30 @@ class CommandHandler:
             session, diagnostic, parameters
         ):
             print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _push_file(self, filename):
+        """Propose un fichier ; l'utilisateur du poste accepte ou refuse."""
+
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not filename:
+            print("[!] Usage : push <fichier>. Voir 'files'.")
+            return
+
+        if not self.server.remote_operations.start_push(session, filename):
+            print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _cancel_push(self):
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not self.server.remote_operations.cancel_push(session):
+            print("[!] Aucun envoi à annuler pour cet agent.")
 
     def _show_permissions(self):
         from server.interface.formatter import show_permissions

@@ -5,7 +5,14 @@ from shared.validators import MAX_FILENAME_LENGTH, is_valid_filename, sanitize_t
 
 @pytest.mark.parametrize(
     "filename",
-    ["rapport.txt", "Résumé été 2026.pdf", ".env", "a" * MAX_FILENAME_LENGTH],
+    [
+        "rapport.txt",
+        "console.txt",
+        "com10.txt",
+        "Résumé été 2026.pdf",
+        ".env",
+        "a" * MAX_FILENAME_LENGTH,
+    ],
 )
 def test_ordinary_filenames_are_accepted(filename):
     assert is_valid_filename(filename) is True
@@ -32,6 +39,10 @@ def test_ordinary_filenames_are_accepted(filename):
         "csi\x9b2K.txt",
         "facture\u202efdp.exe",
         "invisible\u200b.txt",
+        "NUL",
+        "nul.txt",
+        "Com1.tar.gz",
+        "aux .txt",
     ],
 )
 def test_dangerous_filenames_are_rejected(filename):

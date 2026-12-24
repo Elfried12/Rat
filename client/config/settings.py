@@ -38,6 +38,9 @@ CLIENT_TRANSFER_ROOT = (
     Path(__file__).resolve().parents[2] / "storage" / "client_transfers"
 )
 
+# Fichiers reçus de l'opérateur, séparés de ceux que le client peut envoyer
+RECEIVED_ROOT = Path(__file__).resolve().parents[2] / "storage" / "client_received"
+
 MAX_TRANSFER_SIZE = 10 * 1024 * 1024
 TRANSFER_CHUNK_SIZE = 64 * 1024
 

@@ -1,10 +1,13 @@
 import asyncio
 import base64
+import binascii
 
 from client.config.settings import (
     AGENT_ID,
     DIAGNOSTIC_DESTINATIONS,
     HEARTBEAT_INTERVAL,
+    MAX_TRANSFER_SIZE,
+    RECEIVED_ROOT,
     RECONNECT_DELAY,
     SHARED_TOKEN,
     TRANSFER_CHUNK_SIZE,
@@ -15,6 +18,7 @@ from client.modules.diagnostics import (
     DiagnosticRunner,
 )
 from client.modules.file_manager import ClientFileManager
+from client.modules.file_receiver import FileReceiver, ReceptionError
 from client.modules.network_info import get_network_info
 from client.modules.system_info import get_system_info
 from client.services.consent_manager import LocalConsentManager
@@ -25,11 +29,17 @@ from shared.protocol import (
     ERROR_CONSENT_MISSING,
     ERROR_DESTINATION_NOT_ALLOWED,
     ERROR_OPERATION_FAILED,
+    ERROR_REQUEST_REJECTED,
+    ERROR_TRANSFER_CANCELLED,
     MESSAGE_CONSENT_REQUEST,
     MESSAGE_CONSENT_RESPONSE,
     MESSAGE_CONSENT_REVOKED,
     MESSAGE_DIAGNOSTIC_REQUEST,
     MESSAGE_DIAGNOSTIC_RESULT,
+    MESSAGE_FILE_PUSH_ACK,
+    MESSAGE_FILE_PUSH_CANCEL,
+    MESSAGE_FILE_PUSH_COMPLETE,
+    MESSAGE_FILE_PUSH_DATA,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
@@ -54,6 +64,9 @@ HEARTBEAT_TIMEOUT = 10
 CONTROL_MESSAGES = {
     MESSAGE_CONSENT_REQUEST,
     MESSAGE_DIAGNOSTIC_REQUEST,
+    MESSAGE_FILE_PUSH_CANCEL,
+    MESSAGE_FILE_PUSH_COMPLETE,
+    MESSAGE_FILE_PUSH_DATA,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
@@ -90,7 +103,11 @@ class PRASClient:
 
         self.file_manager = ClientFileManager()
         self.diagnostics = DiagnosticRunner(DIAGNOSTIC_DESTINATIONS)
-        self.consents = LocalConsentManager(diagnostics=self.diagnostics)
+        self.receiver = FileReceiver(RECEIVED_ROOT, MAX_TRANSFER_SIZE)
+        self.consents = LocalConsentManager(
+            diagnostics=self.diagnostics,
+            receiver=self.receiver,
+        )
 
         self.outgoing_file = None
         self.pending_request_id = None
@@ -302,6 +319,12 @@ class PRASClient:
         elif message_type == MESSAGE_DIAGNOSTIC_REQUEST:
             await self._handle_diagnostic_request(message)
 
+        elif message_type in {MESSAGE_FILE_PUSH_DATA, MESSAGE_FILE_PUSH_COMPLETE}:
+            await self._handle_file_push(message)
+
+        elif message_type == MESSAGE_FILE_PUSH_CANCEL:
+            self._handle_file_push_cancel(message)
+
         elif message_type == "TRANSFER_REQUESTED":
             request_id = message.get("request_id")
 
@@ -441,7 +464,7 @@ class PRASClient:
                 error=(
                     ERROR_DESTINATION_NOT_ALLOWED
                     if isinstance(error, DestinationNotAllowedError)
-                    else None
+                    else ERROR_REQUEST_REJECTED
                 ),
             )
             return
@@ -451,7 +474,14 @@ class PRASClient:
         print("\n========== DEMANDE DE L'OPÉRATEUR ==========")
         print(f"Action    : {request.description}")
         print(f"Motif     : {request.reason or 'non précisé'}")
-        print(f"Durée     : accord valable {PERMISSION_DURATION} s")
+        print(
+            "Durée     : "
+            + (
+                "pour ce seul fichier"
+                if request.offer
+                else f"accord valable {PERMISSION_DURATION} s"
+            )
+        )
         print(f"Accepter  : accept {request.number}")
         print(f"Refuser   : refuse {request.number}")
         print(f"Sans réponse sous {CONSENT_REQUEST_TIMEOUT} s, la demande est refusée.")
@@ -479,6 +509,14 @@ class PRASClient:
             # la lecture dès qu'il la reçoit.
             if approved:
                 request = self.consents.accept(number)
+
+                if request.offer:
+                    # Un serveur muet ne garde pas la réception ouverte.
+                    asyncio.get_running_loop().call_later(
+                        PERMISSION_DURATION,
+                        self._expire_reception,
+                        request.offer.transfer_id,
+                    )
             else:
                 request = self.consents.refuse(number)
 
@@ -515,11 +553,14 @@ class PRASClient:
         pending = self.consents.pending_requests()
         active = self.consents.active_permissions()
 
-        if not pending and not active:
+        if not pending and not active and not self.receiver.active_offer:
             print("[*] Aucune demande en attente, aucun accord actif.")
 
         for request in pending:
             print(f"En attente : {request.number} - {request.permission}")
+
+        if offer := self.receiver.active_offer:
+            print(f"Réception en cours : {offer.filename} (cancel pour l'arrêter)")
 
         for (permission, operation_id), remaining in active.items():
             label = f"{permission} [{operation_id}]" if operation_id else permission
@@ -568,6 +609,69 @@ class PRASClient:
             "Consultation de la configuration réseau.",
             collect,
         )
+
+    async def _handle_file_push(self, message):
+        """Enregistre un bloc ou termine la réception, puis accuse réception."""
+
+        result = {
+            "type": MESSAGE_FILE_PUSH_ACK,
+            "request_id": message.get("request_id"),
+        }
+        transfer_id = message.get("transfer_id")
+
+        try:
+            if message["type"] == MESSAGE_FILE_PUSH_DATA:
+                self.receiver.write(transfer_id, self._decode_chunk(message))
+            else:
+                path = self.receiver.complete(transfer_id)
+                logger.info("File received and verified: %s", path.name)
+                print(f"\n[RÉCEPTION] Fichier vérifié et enregistré : {path}")
+
+        except (ReceptionError, ValueError) as error:
+            self.receiver.abort(transfer_id)
+            code = getattr(error, "code", ERROR_OPERATION_FAILED)
+            logger.warning("File reception failed: %s", error)
+
+            # Une annulation ou une expiration a déjà été annoncée.
+            if code != ERROR_TRANSFER_CANCELLED:
+                print(f"\n[RÉCEPTION] Échec : {error}")
+
+            await self._send({**result, "ok": False, "error": code})
+            return
+
+        await self._send({**result, "ok": True})
+
+    @staticmethod
+    def _decode_chunk(message):
+        data = message.get("data")
+
+        if not isinstance(data, str):
+            raise ValueError("Bloc invalide.")
+
+        try:
+            chunk = base64.b64decode(data, validate=True)
+        except (ValueError, binascii.Error) as error:
+            raise ValueError("Bloc invalide.") from error
+
+        if not 0 < len(chunk) <= TRANSFER_CHUNK_SIZE:
+            raise ValueError("Taille de bloc invalide.")
+
+        return chunk
+
+    def _handle_file_push_cancel(self, message):
+        transfer_id = message.get("transfer_id")
+
+        if not isinstance(transfer_id, str):
+            return
+
+        if self.receiver.abort(transfer_id) or self.consents.discard(transfer_id):
+            logger.info("File reception cancelled by server.")
+            print("\n[RÉCEPTION] Transfert annulé par le serveur.")
+
+    def _expire_reception(self, transfer_id):
+        if self.receiver.abort(transfer_id):
+            logger.warning("File reception expired.")
+            print("\n[RÉCEPTION] Délai dépassé, réception abandonnée.")
 
     async def _handle_diagnostic_request(self, message):
         try:
@@ -765,6 +869,12 @@ class PRASClient:
             print("[!] Client non connecté.")
             return False
 
+        # Le prochain bloc sera refusé, ce qui arrête aussi le serveur.
+        if offer := self.receiver.abort():
+            logger.info("File reception cancelled by local user.")
+            print(f"[RÉCEPTION] Réception annulée : {offer.filename}")
+            return True
+
         if self.transfer_status == "Idle":
             print("[!] Aucun transfert à annuler.")
             return False
@@ -844,7 +954,7 @@ class PRASClient:
         print("  help             Afficher l'aide")
         print("  send <fichier>   Demander un transfert")
         print("  confirm          Confirmer un transfert approuvé")
-        print("  cancel           Annuler une demande ou un transfert")
+        print("  cancel           Annuler un envoi ou une réception")
         print("  accept <numéro>  Accepter une demande de l'opérateur")
         print("  refuse <numéro>  Refuser une demande de l'opérateur")
         print("  consents         Afficher les demandes et accords en cours")
@@ -929,6 +1039,7 @@ class PRASClient:
         async with self.connection_lock:
             self.connected = False
             self.consents.clear()
+            self.receiver.abort()
 
             current_task = asyncio.current_task()
 

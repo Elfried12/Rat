@@ -1,6 +1,8 @@
 """Opérations à distance soumises au consentement local de l'utilisateur."""
 
 import asyncio
+import base64
+import uuid
 from datetime import UTC, datetime
 
 from server.services.audit_logger import logger
@@ -10,11 +12,19 @@ from shared.protocol import (
     CONSENT_REQUEST_TIMEOUT,
     ERROR_CONSENT_MISSING,
     ERROR_DESTINATION_NOT_ALLOWED,
+    ERROR_INTEGRITY,
     ERROR_OPERATION_FAILED,
+    ERROR_REQUEST_REJECTED,
+    ERROR_TRANSFER_CANCELLED,
+    MAX_TRANSFER_CHUNK_SIZE,
     MESSAGE_CONSENT_REQUEST,
     MESSAGE_CONSENT_RESPONSE,
     MESSAGE_DIAGNOSTIC_REQUEST,
     MESSAGE_DIAGNOSTIC_RESULT,
+    MESSAGE_FILE_PUSH_ACK,
+    MESSAGE_FILE_PUSH_CANCEL,
+    MESSAGE_FILE_PUSH_COMPLETE,
+    MESSAGE_FILE_PUSH_DATA,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
     PERMISSION_DURATION,
@@ -22,17 +32,24 @@ from shared.protocol import (
 from shared.validators import sanitize_output, sanitize_text
 
 NETWORK_READ = "network.read"
+FILE_PUSH = "transfer.server_to_client"
+PUSH_TASK_NAME = "pras-file-push"
 
 # Laisse à une réponse envoyée au dernier moment le temps d'arriver.
 CONSENT_REPLY_MARGIN = 5
 NETWORK_INFO_TIMEOUT = 30
 # S'ajoute à la durée maximale que le client impose au diagnostic.
 DIAGNOSTIC_REPLY_MARGIN = 5
+# Délai d'acquittement de chaque bloc.
+FILE_PUSH_TIMEOUT = 30
 
 ERROR_MESSAGES = {
     ERROR_DESTINATION_NOT_ALLOWED: "destination non autorisée sur ce poste",
     ERROR_CONSENT_MISSING: "aucun accord local actif",
     ERROR_OPERATION_FAILED: "échec de l'opération sur le poste",
+    ERROR_REQUEST_REJECTED: "demande rejetée automatiquement par le poste",
+    ERROR_TRANSFER_CANCELLED: "transfert annulé ou expiré sur le poste",
+    ERROR_INTEGRITY: "fichier corrompu, supprimé par le poste",
 }
 
 
@@ -53,6 +70,7 @@ class RemoteOperations:
         send,
         validate_network_info,
         display_network_info,
+        outgoing_files=None,
         notify=print,
     ):
         self._permissions = permission_manager
@@ -60,6 +78,7 @@ class RemoteOperations:
         self._send = send
         self._validate_network_info = validate_network_info
         self._display_network_info = display_network_info
+        self._outgoing_files = outgoing_files
         self._notify = notify
 
         self._replies = PendingReplies()
@@ -71,7 +90,20 @@ class RemoteOperations:
     def start_diagnostic(self, session, diagnostic, parameters):
         return self._start(session, self.run_diagnostic, diagnostic, parameters)
 
-    def _start(self, session, operation, *arguments):
+    def start_push(self, session, filename):
+        return self._start(session, self.push_file, filename, name=PUSH_TASK_NAME)
+
+    def cancel_push(self, session):
+        """Annule l'envoi en cours. Retourne False s'il n'y en a pas."""
+
+        task = self._running.get(session.session_id)
+
+        if task is None or task.get_name() != PUSH_TASK_NAME:
+            return False
+
+        return task.cancel()
+
+    def _start(self, session, operation, *arguments, name=None):
         """Lance une opération en tâche de fond, sans bloquer la console.
 
         Retourne False si une autre est déjà en cours : l'utilisateur local ne
@@ -81,9 +113,11 @@ class RemoteOperations:
         if session.session_id in self._running:
             return False
 
-        self._running[session.session_id] = asyncio.create_task(
-            self._run(session, operation, *arguments)
-        )
+        task = asyncio.create_task(self._run(session, operation, *arguments), name=name)
+        self._running[session.session_id] = task
+
+        # Exécuté même si la tâche est annulée avant d'avoir commencé.
+        task.add_done_callback(lambda _: self._running.pop(session.session_id))
         return True
 
     async def _run(self, session, operation, *arguments):
@@ -92,8 +126,6 @@ class RemoteOperations:
         except Exception:
             logger.exception("Remote operation failed: agent=%s", session.agent_id)
             self._notify("[!] Opération interrompue par une erreur.")
-        finally:
-            del self._running[session.session_id]
 
     async def read_network(self, session, reason=""):
         """Consulte le réseau d'un agent, avec l'accord de son utilisateur."""
@@ -165,6 +197,130 @@ class RemoteOperations:
             f"{sanitize_output(reply.get('output'), MAX_DIAGNOSTIC_OUTPUT)}"
         )
         return True
+
+    async def push_file(self, session, filename):
+        """Propose un fichier à l'utilisateur, puis l'envoie s'il accepte."""
+
+        try:
+            file = await asyncio.to_thread(self._outgoing_files.load, filename)
+        except (ValueError, OSError) as error:
+            self._notify(f"[!] {error}")
+            return False
+
+        transfer_id = uuid.uuid4().hex
+        label = f"push {file.name}"
+        completed = False
+
+        logger.info(
+            "File push requested: agent=%s session=%s transfer=%s file=%s size=%s "
+            "sha256=%s",
+            session.agent_id,
+            session.session_id,
+            transfer_id,
+            file.name,
+            file.size,
+            file.sha256,
+        )
+
+        try:
+            completed = await self._push_with_consent(session, transfer_id, file, label)
+
+        except TimeoutError:
+            logger.warning(
+                "File push timed out: agent=%s transfer=%s",
+                session.agent_id,
+                transfer_id,
+            )
+            self._notify(f"[!] {session.agent_id} - {label} : le poste ne répond plus.")
+
+        except OSError as error:
+            logger.warning(
+                "File push aborted: agent=%s transfer=%s (%s)",
+                session.agent_id,
+                transfer_id,
+                error,
+            )
+            self._notify(f"[!] Session terminée : {session.agent_id}")
+
+        except asyncio.CancelledError:
+            logger.info(
+                "File push cancelled by operator: agent=%s transfer=%s",
+                session.agent_id,
+                transfer_id,
+            )
+            self._notify(f"[*] Envoi annulé : {file.name}")
+            raise
+
+        finally:
+            if not completed:
+                await self._cancel_remote_reception(session, transfer_id)
+
+        return completed
+
+    async def _push_with_consent(self, session, transfer_id, file, label):
+        identity = (session.agent_id, session.session_id, FILE_PUSH, transfer_id)
+        offer = {"filename": file.name, "size": file.size, "sha256": file.sha256}
+
+        if not await self._obtain_consent(
+            session, FILE_PUSH, transfer_id, {"reason": "", "parameters": offer}
+        ):
+            return False
+
+        if not self._permissions.authorize(*identity):
+            self._notify(f"[!] Opération non autorisée : {session.agent_id}")
+            return False
+
+        # Chaque bloc attend son accusé : le client impose son rythme et peut
+        # arrêter le transfert à tout moment.
+        for start in range(0, file.size, MAX_TRANSFER_CHUNK_SIZE):
+            chunk = file.content[start : start + MAX_TRANSFER_CHUNK_SIZE]
+
+            if not await self._push_message(
+                session,
+                label,
+                {
+                    "type": MESSAGE_FILE_PUSH_DATA,
+                    "transfer_id": transfer_id,
+                    "data": base64.b64encode(chunk).decode("ascii"),
+                },
+            ):
+                return False
+
+        if not await self._push_message(
+            session,
+            label,
+            {"type": MESSAGE_FILE_PUSH_COMPLETE, "transfer_id": transfer_id},
+        ):
+            return False
+
+        self._log_completed(session, label, success=True)
+        self._notify(
+            f"[+] {session.agent_id} - {file.name} reçu et vérifié ({file.size} octets)"
+        )
+        return True
+
+    async def _push_message(self, session, label, message):
+        reply = await self._replies.exchange(
+            session, message, MESSAGE_FILE_PUSH_ACK, self._send, FILE_PUSH_TIMEOUT
+        )
+
+        if reply.get("ok") is True:
+            return True
+
+        self._report_failure(session, label, reply)
+        return False
+
+    async def _cancel_remote_reception(self, session, transfer_id):
+        """Libère le client. Sans effet s'il a déjà abandonné le transfert."""
+
+        try:
+            await self._send(
+                session,
+                {"type": MESSAGE_FILE_PUSH_CANCEL, "transfer_id": transfer_id},
+            )
+        except OSError:
+            # Session terminée : le client a déjà tout nettoyé.
+            pass
 
     def _report_failure(self, session, label, reply):
         logger.warning(

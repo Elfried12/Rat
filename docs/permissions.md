@@ -6,6 +6,7 @@
 |---|---|
 | Consultation réseau (`network`) | Consentement local, puis `network.read` |
 | Diagnostics (`run`) | Consentement local, puis `diagnostics.ping` ou `diagnostics.command` |
+| Transfert serveur vers client (`push`) | Consentement local, puis `transfer.server_to_client` |
 | Transfert client vers serveur | `TransferAuthorization` (hors gestionnaire) |
 | Informations système | Envoyées à la connexion, sans demande |
 | Autres permissions | Déclarées, aucune opération ne les utilise encore |

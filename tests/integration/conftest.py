@@ -76,6 +76,8 @@ async def lab(tmp_path, monkeypatch):
         "server.core.server.SHARED_TOKEN": "jeton-de-test",
         "server.core.server.HOST": "127.0.0.1",
         "server.core.server.PORT": 0,
+        "server.core.server.OUTGOING_ROOT": tmp_path / "outgoing",
+        "client.core.client.RECEIVED_ROOT": tmp_path / "received",
         "client.core.client.SHARED_TOKEN": "jeton-de-test",
         "client.core.client.get_network_info": lambda: NETWORK_INFO,
         "client.core.connection.CERTIFICATE_FILE": certificate_file,

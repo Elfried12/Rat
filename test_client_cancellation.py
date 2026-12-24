@@ -26,6 +26,8 @@ def create_client():
     }
 
     client.file_manager = MagicMock()
+    client.receiver = MagicMock()
+    client.receiver.abort.return_value = None
     client._send = AsyncMock()
 
     return client

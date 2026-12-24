@@ -31,10 +31,19 @@ MESSAGE_NETWORK_INFO_RESULT = "NETWORK_INFO_RESULT"
 MESSAGE_DIAGNOSTIC_REQUEST = "DIAGNOSTIC_REQUEST"
 MESSAGE_DIAGNOSTIC_RESULT = "DIAGNOSTIC_RESULT"
 
-# Motifs de refus automatique du client
+# Envoi d'un fichier du serveur vers le client
+MESSAGE_FILE_PUSH_DATA = "FILE_PUSH_DATA"
+MESSAGE_FILE_PUSH_COMPLETE = "FILE_PUSH_COMPLETE"
+MESSAGE_FILE_PUSH_ACK = "FILE_PUSH_ACK"
+MESSAGE_FILE_PUSH_CANCEL = "FILE_PUSH_CANCEL"
+
+# Motifs d'échec transmis par le client
 ERROR_DESTINATION_NOT_ALLOWED = "destination_not_allowed"
 ERROR_CONSENT_MISSING = "consent_missing"
 ERROR_OPERATION_FAILED = "operation_failed"
+ERROR_REQUEST_REJECTED = "request_rejected"
+ERROR_TRANSFER_CANCELLED = "transfer_cancelled"
+ERROR_INTEGRITY = "integrity_failed"
 
 # Durées en secondes, identiques des deux côtés
 CONSENT_REQUEST_TIMEOUT = 60

@@ -18,7 +18,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Collecte d'informations système à la connexion.
 - Consultation du réseau à la demande, après accord de l'utilisateur local.
 - Diagnostics prédéfinis avec accord local (voir `docs/diagnostics.md`).
-- Transfert de fichiers avec demande et validation explicites.
+- Transfert de fichiers dans les deux sens, avec demande et validation explicites (voir `docs/transfers.md`).
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.
 - Journalisation des événements côté serveur et client.

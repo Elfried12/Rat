@@ -15,6 +15,9 @@ Commandes disponibles :
   network [motif]      Consulter le réseau, avec l'accord de l'utilisateur
   diagnostics          Lister les diagnostics disponibles
   run <diag.> [param.] Lancer un diagnostic, avec l'accord de l'utilisateur
+  files                Lister les fichiers du dossier d'envoi
+  push <fichier>       Envoyer un fichier, avec l'accord de l'utilisateur
+  cancel               Annuler l'envoi en cours
   back                 Revenir au menu principal
 
   requests             Afficher les demandes de transfert
@@ -48,6 +51,16 @@ def show_sessions(sessions):
         print(f"    Last seen: {session.last_seen}")
 
     print("\n======================================")
+
+
+def show_outgoing_files(root, files):
+    print(f"\nDossier d'envoi : {root}")
+
+    if not files:
+        print("[*] Aucun fichier. Déposez-y ceux que vous voulez envoyer.")
+
+    for name, size in files:
+        print(f"  {name} ({format_bytes(size)})")
 
 
 def show_diagnostics(diagnostics):

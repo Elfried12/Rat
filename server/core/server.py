@@ -15,6 +15,8 @@ from server.config.settings import (
     HEARTBEAT_TIMEOUT,
     HOST,
     MAX_AGENTS,
+    MAX_TRANSFER_SIZE,
+    OUTGOING_ROOT,
     PORT,
     PRIVATE_KEY_FILE,
     SHARED_TOKEN,
@@ -22,6 +24,7 @@ from server.config.settings import (
 from server.core.connection_manager import ConnectionManager
 from server.interface.formatter import show_network_info
 from server.services.audit_logger import logger
+from server.services.outgoing_files import OutgoingFileManager
 from server.services.permission_manager import PermissionManager
 from server.services.remote_operations import RemoteOperations
 from server.services.transfer_authorization import TransferAuthorization
@@ -31,6 +34,7 @@ from shared.protocol import (
     MESSAGE_CONSENT_RESPONSE,
     MESSAGE_CONSENT_REVOKED,
     MESSAGE_DIAGNOSTIC_RESULT,
+    MESSAGE_FILE_PUSH_ACK,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
@@ -73,12 +77,14 @@ class PRASServer:
         self.permission_manager = PermissionManager()
         self.transfer_authorization = TransferAuthorization()
         self.transfer_manager = TransferManager()
+        self.outgoing_files = OutgoingFileManager(OUTGOING_ROOT, MAX_TRANSFER_SIZE)
         self.remote_operations = RemoteOperations(
             permission_manager=self.permission_manager,
             sessions=self.sessions,
             send=self._send_session_message,
             validate_network_info=self.validate_network_info,
             display_network_info=show_network_info,
+            outgoing_files=self.outgoing_files,
         )
 
         self.server = None
@@ -574,6 +580,7 @@ class PRASServer:
                 elif message_type in {
                     MESSAGE_CONSENT_RESPONSE,
                     MESSAGE_DIAGNOSTIC_RESULT,
+                    MESSAGE_FILE_PUSH_ACK,
                     MESSAGE_NETWORK_INFO_RESULT,
                 }:
                     self.remote_operations.handle_reply(session, message)

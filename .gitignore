@@ -47,6 +47,10 @@ storage/transfers/*
 !storage/transfers/.gitkeep
 storage/client_transfers/*
 !storage/client_transfers/.gitkeep
+storage/outgoing/*
+!storage/outgoing/.gitkeep
+storage/client_received/*
+!storage/client_received/.gitkeep
 
 # Fichiers temporaires
 *.tmp

@@ -19,6 +19,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Consultation du réseau à la demande, après accord de l'utilisateur local.
 - Diagnostics prédéfinis avec accord local (voir `docs/diagnostics.md`).
 - Recherche de fichiers dans des dossiers autorisés (voir `docs/search.md`).
+- Audit de sécurité en lecture seule des postes Windows (voir `docs/security_audit.md`).
 - Transfert de fichiers dans les deux sens, avec demande et validation explicites (voir `docs/transfers.md`).
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.

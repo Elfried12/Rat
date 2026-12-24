@@ -32,6 +32,7 @@ SINGLE_USE_PERMISSIONS = frozenset(
     {
         "transfer.client_to_server",
         "transfer.server_to_client",
+        "security.audit",
         "screen.capture",
         "camera.snapshot",
         "camera.stream",

@@ -51,6 +51,8 @@ storage/outgoing/*
 !storage/outgoing/.gitkeep
 storage/client_received/*
 !storage/client_received/.gitkeep
+storage/audits/*
+!storage/audits/.gitkeep
 
 # Fichiers temporaires
 *.tmp

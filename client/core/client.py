@@ -22,6 +22,7 @@ from client.modules.file_manager import ClientFileManager
 from client.modules.file_receiver import FileReceiver, ReceptionError
 from client.modules.file_search import FileSearcher
 from client.modules.network_info import get_network_info
+from client.modules.security_audit import run_audit
 from client.modules.system_info import get_system_info
 from client.services.consent_manager import LocalConsentManager
 from client.services.logger import logger
@@ -50,6 +51,8 @@ from shared.protocol import (
     MESSAGE_HEARTBEAT_ACK,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
+    MESSAGE_SECURITY_AUDIT_REQUEST,
+    MESSAGE_SECURITY_AUDIT_RESULT,
     MESSAGE_TRANSFER_CANCEL,
     MESSAGE_TRANSFER_COMPLETE,
     MESSAGE_TRANSFER_CONFIRMATION,
@@ -74,6 +77,7 @@ CONTROL_MESSAGES = {
     MESSAGE_FILE_PUSH_DATA,
     MESSAGE_FILE_SEARCH_REQUEST,
     MESSAGE_NETWORK_INFO_REQUEST,
+    MESSAGE_SECURITY_AUDIT_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
     MESSAGE_TRANSFER_CONFIRMATION,
@@ -327,6 +331,9 @@ class PRASClient:
         elif message_type == MESSAGE_DIAGNOSTIC_REQUEST:
             await self._handle_diagnostic_request(message)
 
+        elif message_type == MESSAGE_SECURITY_AUDIT_REQUEST:
+            await self._handle_security_audit_request(message)
+
         elif message_type == MESSAGE_FILE_SEARCH_REQUEST:
             await self._handle_file_search_request(message)
 
@@ -488,8 +495,8 @@ class PRASClient:
         print(
             "Durée     : "
             + (
-                "pour ce seul fichier"
-                if request.offer
+                "pour cette seule opération"
+                if request.single_use
                 else f"accord valable {PERMISSION_DURATION} s"
             )
         )
@@ -595,11 +602,15 @@ class PRASClient:
                 fields = await collect()
             except Exception:
                 logger.exception("Operation failed: %s", announcement)
+                self.consents.consume(permission, operation_id)
                 await self._send({**result, "error": ERROR_OPERATION_FAILED})
                 return
 
             # L'accord a pu être retiré ou expirer pendant l'exécution.
-            if self.consents.is_allowed(permission, operation_id):
+            still_allowed = self.consents.is_allowed(permission, operation_id)
+            self.consents.consume(permission, operation_id)
+
+            if still_allowed:
                 await self._send({**result, **fields})
                 logger.info("Operation result sent: %s", announcement)
                 return
@@ -618,6 +629,19 @@ class PRASClient:
             "network.read",
             None,
             "Consultation de la configuration réseau.",
+            collect,
+        )
+
+    async def _handle_security_audit_request(self, message):
+        async def collect():
+            return {"report": await run_audit()}
+
+        await self._run_with_consent(
+            message,
+            MESSAGE_SECURITY_AUDIT_RESULT,
+            "security.audit",
+            message.get("operation_id"),
+            "Audit de sécurité en cours, jusqu'à une minute.",
             collect,
         )
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from server.config.settings import (
+    AUDIT_ROOT,
     CERTIFICATE_FILE,
     DISCONNECT_GRACE_PERIOD,
     HEARTBEAT_TIMEOUT,
@@ -22,8 +23,13 @@ from server.config.settings import (
     SHARED_TOKEN,
 )
 from server.core.connection_manager import ConnectionManager
-from server.interface.formatter import show_network_info, show_search_results
+from server.interface.formatter import (
+    show_audit_report,
+    show_network_info,
+    show_search_results,
+)
 from server.services.audit_logger import logger
+from server.services.audit_reports import AuditReportStore
 from server.services.outgoing_files import OutgoingFileManager
 from server.services.permission_manager import PermissionManager
 from server.services.remote_operations import RemoteOperations
@@ -40,6 +46,7 @@ from shared.protocol import (
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
     MESSAGE_NETWORK_INFO_RESULT,
+    MESSAGE_SECURITY_AUDIT_RESULT,
     MESSAGE_TRANSFER_CANCEL,
     MESSAGE_TRANSFER_COMPLETE,
     MESSAGE_TRANSFER_CONFIRMATION,
@@ -51,7 +58,7 @@ from shared.protocol import (
     receive_message,
     send_message,
 )
-from shared.validators import sanitize_text
+from shared.validators import is_valid_filename, sanitize_text
 
 
 @dataclass
@@ -85,6 +92,8 @@ class PRASServer:
             send=self._send_session_message,
             validate_network_info=self.validate_network_info,
             display_network_info=show_network_info,
+            display_audit_report=show_audit_report,
+            audit_reports=AuditReportStore(AUDIT_ROOT),
             display_search_results=show_search_results,
             outgoing_files=self.outgoing_files,
         )
@@ -424,6 +433,10 @@ class PRASServer:
             if not re.fullmatch(r"[A-Za-z0-9_-]{3,64}", agent_id):
                 raise ValueError("Invalid agent ID format.")
 
+            # L'identifiant nomme des dossiers : "NUL" est réservé par Windows.
+            if not is_valid_filename(agent_id):
+                raise ValueError("Reserved agent ID.")
+
             if not isinstance(token, str):
                 raise ValueError("Invalid authentication token.")
 
@@ -585,6 +598,7 @@ class PRASServer:
                     MESSAGE_FILE_PUSH_ACK,
                     MESSAGE_FILE_SEARCH_RESULT,
                     MESSAGE_NETWORK_INFO_RESULT,
+                    MESSAGE_SECURITY_AUDIT_RESULT,
                 }:
                     self.remote_operations.handle_reply(session, message)
 

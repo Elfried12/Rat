@@ -4,6 +4,7 @@ Le client conserve sa propre trace des accords et la vérifie avant chaque
 opération. Un serveur défaillant ou compromis ne peut donc pas s'en passer.
 """
 
+import re
 import time
 from dataclasses import dataclass
 
@@ -23,6 +24,16 @@ PERMISSION_DESCRIPTIONS = {
 
 FILE_RECEPTION = "transfer.server_to_client"
 FILE_SEARCH = "files.search"
+SECURITY_AUDIT = "security.audit"
+
+# Une seule demande à la fois, et un accord qui ne sert qu'une fois.
+SINGLE_USE_PERMISSIONS = frozenset({FILE_RECEPTION, SECURITY_AUDIT})
+
+AUDIT_DESCRIPTION = (
+    "Contrôler la sécurité de ce poste : pare-feu, antivirus, mises à jour, UAC, "
+    "Bureau à distance et chiffrement du disque. Le rapport sera conservé sur le "
+    "serveur. Aucun réglage n'est modifié ; aucun compte ni mot de passe n'est lu."
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +48,10 @@ class ConsentRequest:
     expires_at: float
     # Fichier proposé, pour une demande de réception.
     offer: FileOffer | None = None
+
+    @property
+    def single_use(self):
+        return self.permission in SINGLE_USE_PERMISSIONS
 
 
 class LocalConsentManager:
@@ -63,6 +78,20 @@ class LocalConsentManager:
                 "permission": permission,
                 "operation_id": None,
                 "description": PERMISSION_DESCRIPTIONS[permission],
+            }
+
+        if permission == SECURITY_AUDIT:
+            operation_id = message.get("operation_id")
+
+            if not isinstance(operation_id, str) or not re.fullmatch(
+                r"[A-Za-z0-9_-]{1,64}", operation_id
+            ):
+                raise ValueError("Invalid operation ID.")
+
+            return {
+                "permission": permission,
+                "operation_id": operation_id,
+                "description": AUDIT_DESCRIPTION,
             }
 
         if self._searcher is not None and permission == FILE_SEARCH:
@@ -110,13 +139,9 @@ class LocalConsentManager:
 
         details = self._identify(message)
 
-        # Une seule réception proposée à la fois, quel que soit le fichier.
         if any(
             request.permission == details["permission"]
-            and (
-                request.operation_id == details["operation_id"]
-                or request.permission == FILE_RECEPTION
-            )
+            and (request.operation_id == details["operation_id"] or request.single_use)
             for request in self.pending_requests()
         ):
             raise PermissionError("Consent already requested.")
@@ -173,6 +198,12 @@ class LocalConsentManager:
     def is_allowed(self, permission, operation_id=None):
         end = self._allowed_until.get((permission, operation_id), float("-inf"))
         return self._clock() < end
+
+    def consume(self, permission, operation_id):
+        """Retire l'accord d'une opération exécutée s'il est à usage unique."""
+
+        if permission in SINGLE_USE_PERMISSIONS:
+            self._allowed_until.pop((permission, operation_id), None)
 
     def active_permissions(self):
         """Retourne les accords en cours et leur durée restante en secondes.

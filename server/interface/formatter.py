@@ -1,3 +1,17 @@
+from shared.security_audit import (
+    AUDIT_CHECKS,
+    STATUS_OK,
+    STATUS_RISK,
+    STATUS_UNKNOWN,
+)
+
+STATUS_LABELS = {
+    STATUS_OK: "[ OK ]",
+    STATUS_RISK: "[RISQUE]",
+    STATUS_UNKNOWN: "[  ?  ]",
+}
+
+
 def show_banner():
     print("\n" + "=" * 45)
     print("       PRAS - REMOTE ADMINISTRATION")
@@ -15,6 +29,7 @@ Commandes disponibles :
   network [motif]      Consulter le réseau, avec l'accord de l'utilisateur
   diagnostics          Lister les diagnostics disponibles
   run <diag.> [param.] Lancer un diagnostic, avec l'accord de l'utilisateur
+  audit                Auditer la sécurité, avec l'accord de l'utilisateur
   search <critères>    Chercher des fichiers, avec l'accord de l'utilisateur
                        ex. search nom=rapport ext=pdf max=5mo
   files                Lister les fichiers du dossier d'envoi
@@ -53,6 +68,27 @@ def show_sessions(sessions):
         print(f"    Last seen: {session.last_seen}")
 
     print("\n======================================")
+
+
+def show_audit_report(checks):
+    print("\n========== AUDIT DE SÉCURITÉ ==========")
+
+    for entry in checks:
+        check = AUDIT_CHECKS[entry["check"]]
+
+        print(f"\n{STATUS_LABELS[entry['status']]:<8} {check.title}")
+        print(f"         {entry['detail']}")
+
+        if entry["status"] == STATUS_RISK:
+            print(f"         Conseil : {check.recommendation}")
+
+    statuses = [entry["status"] for entry in checks]
+    print(
+        f"\n{statuses.count(STATUS_RISK)} risque(s), "
+        f"{statuses.count(STATUS_OK)} contrôle(s) satisfaisant(s), "
+        f"{statuses.count(STATUS_UNKNOWN)} non vérifiable(s)."
+    )
+    print("=======================================")
 
 
 def show_search_results(results, incomplete):

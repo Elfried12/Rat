@@ -30,6 +30,9 @@ TRANSFER_ROOT = BASE_DIR.parent / "storage" / "transfers"
 # Fichiers que l'opérateur peut envoyer aux agents
 OUTGOING_ROOT = BASE_DIR.parent / "storage" / "outgoing"
 
+# Rapports d'audit de sécurité
+AUDIT_ROOT = BASE_DIR.parent / "storage" / "audits"
+
 MAX_TRANSFER_SIZE = 10 * 1024 * 1024  # 10 Mo
 TRANSFER_CHUNK_SIZE = 64 * 1024  # 64 Ko
 

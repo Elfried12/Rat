@@ -8,6 +8,7 @@
 | Diagnostics (`run`) | Consentement local, puis `diagnostics.ping` ou `diagnostics.command` |
 | Transfert serveur vers client (`push`) | Consentement local, puis `transfer.server_to_client` |
 | Recherche de fichiers (`search`) | Consentement local, puis `files.search` |
+| Audit de sécurité (`audit`) | Consentement local à usage unique, puis `security.audit` |
 | Transfert client vers serveur | `TransferAuthorization` (hors gestionnaire) |
 | Informations système | Envoyées à la connexion, sans demande |
 | Autres permissions | Déclarées, aucune opération ne les utilise encore |
@@ -26,8 +27,8 @@
 
 | Type | Permissions | Comportement |
 |---|---|---|
-| Usage unique | `transfer.client_to_server`, `transfer.server_to_client`, `screen.capture`, `camera.snapshot`, `camera.stream`, `audio.record` | `operation_id` obligatoire, octroi supprimé à la première utilisation |
-| Réutilisable | `system.read`, `network.read`, `diagnostics.ping`, `diagnostics.command`, `files.search`, `security.audit`, `input.simulation` | Valable jusqu'à l'expiration ou la révocation |
+| Usage unique | `transfer.client_to_server`, `transfer.server_to_client`, `security.audit`, `screen.capture`, `camera.snapshot`, `camera.stream`, `audio.record` | `operation_id` obligatoire, octroi supprimé à la première utilisation |
+| Réutilisable | `system.read`, `network.read`, `diagnostics.ping`, `diagnostics.command`, `files.search`, `input.simulation` | Valable jusqu'à l'expiration ou la révocation |
 
 ## Utilisation dans le code
 

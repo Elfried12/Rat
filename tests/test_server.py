@@ -531,13 +531,14 @@ async def test_handle_client_rejects_non_hello_message():
 
 
 @pytest.mark.asyncio
-async def test_handle_client_rejects_invalid_agent_id():
+@pytest.mark.parametrize("agent_id", ["INVALID ID!", "NUL", "com1"])
+async def test_handle_client_rejects_invalid_agent_id(agent_id):
     server = create_server_for_handle_client_test()
     writer = create_mock_writer()
 
     hello = {
         "type": "HELLO",
-        "agent_id": "INVALID ID!",
+        "agent_id": agent_id,
         "token": "secret",
     }
 

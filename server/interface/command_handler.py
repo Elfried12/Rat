@@ -53,6 +53,9 @@ class CommandHandler:
         elif action == "run":
             self._run_diagnostic(arguments)
 
+        elif action == "audit":
+            self._start_audit()
+
         elif action == "search":
             self._search_files(command.strip()[len(action) :])
 
@@ -168,6 +171,15 @@ class CommandHandler:
         if not self.server.remote_operations.start_diagnostic(
             session, diagnostic, parameters
         ):
+            print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _start_audit(self):
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not self.server.remote_operations.start_audit(session):
             print("[!] Une opération est déjà en cours pour cet agent.")
 
     def _search_files(self, text):

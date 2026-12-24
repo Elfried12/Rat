@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from server.services.audit_logger import logger
 from server.services.pending_replies import PendingReplies
+from server.services.permission_manager import SINGLE_USE_PERMISSIONS
 from shared.diagnostics import MAX_DIAGNOSTIC_OUTPUT, describe_operation
 from shared.file_search import MAX_SEARCH_RESULTS, describe_criteria
 from shared.protocol import (
@@ -30,12 +31,16 @@ from shared.protocol import (
     MESSAGE_FILE_SEARCH_RESULT,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
+    MESSAGE_SECURITY_AUDIT_REQUEST,
+    MESSAGE_SECURITY_AUDIT_RESULT,
     PERMISSION_DURATION,
 )
+from shared.security_audit import validate_report
 from shared.validators import sanitize_output, sanitize_text
 
 NETWORK_READ = "network.read"
 FILE_SEARCH = "files.search"
+SECURITY_AUDIT = "security.audit"
 FILE_PUSH = "transfer.server_to_client"
 PUSH_TASK_NAME = "pras-file-push"
 
@@ -47,6 +52,7 @@ DIAGNOSTIC_REPLY_MARGIN = 5
 # Délai d'acquittement de chaque bloc.
 FILE_PUSH_TIMEOUT = 30
 FILE_SEARCH_TIMEOUT = 30
+SECURITY_AUDIT_TIMEOUT = 60
 
 ERROR_MESSAGES = {
     ERROR_DESTINATION_NOT_ALLOWED: "destination non autorisée sur ce poste",
@@ -75,6 +81,8 @@ class RemoteOperations:
         send,
         validate_network_info,
         display_network_info,
+        display_audit_report=None,
+        audit_reports=None,
         display_search_results=None,
         outgoing_files=None,
         notify=print,
@@ -84,6 +92,8 @@ class RemoteOperations:
         self._send = send
         self._validate_network_info = validate_network_info
         self._display_network_info = display_network_info
+        self._display_audit_report = display_audit_report
+        self._audit_reports = audit_reports
         self._display_search_results = display_search_results
         self._outgoing_files = outgoing_files
         self._notify = notify
@@ -96,6 +106,9 @@ class RemoteOperations:
 
     def start_diagnostic(self, session, diagnostic, parameters):
         return self._start(session, self.run_diagnostic, diagnostic, parameters)
+
+    def start_audit(self, session):
+        return self._start(session, self.run_audit)
 
     def start_search(self, session, criteria):
         return self._start(session, self.search_files, criteria)
@@ -206,6 +219,50 @@ class RemoteOperations:
             f"{'réussi' if success else 'échec'}\n"
             f"{sanitize_output(reply.get('output'), MAX_DIAGNOSTIC_OUTPUT)}"
         )
+        return True
+
+    async def run_audit(self, session):
+        """Demande un audit de sécurité, l'affiche et conserve le rapport."""
+
+        operation_id = uuid.uuid4().hex
+        label = "audit de sécurité"
+
+        reply = await self._execute(
+            session,
+            label=label,
+            permission=SECURITY_AUDIT,
+            operation_id=operation_id,
+            consent_details={"reason": ""},
+            request={
+                "type": MESSAGE_SECURITY_AUDIT_REQUEST,
+                "operation_id": operation_id,
+            },
+            reply_type=MESSAGE_SECURITY_AUDIT_RESULT,
+            timeout=SECURITY_AUDIT_TIMEOUT,
+        )
+
+        if reply is None:
+            return False
+
+        try:
+            checks = validate_report(reply.get("report"))
+        except ValueError:
+            self._report_failure(session, label, reply)
+            return False
+
+        self._log_completed(session, label, success=True)
+        self._notify(f"\n[+] {session.agent_id} - {label} terminé")
+        self._display_audit_report(checks)
+
+        try:
+            path = await asyncio.to_thread(self._audit_reports.save, session, checks)
+        except (OSError, ValueError) as error:
+            logger.error("Audit report not saved: %s", error)
+            self._notify(f"[!] Rapport non enregistré : {error}")
+        else:
+            logger.info("Audit report saved: %s", path.name)
+            self._notify(f"[*] Rapport enregistré : {path}")
+
         return True
 
     async def search_files(self, session, criteria):
@@ -459,8 +516,11 @@ class RemoteOperations:
             self._notify(f"[!] Session terminée : {agent_id}")
             return None
 
-        # L'accord a pu être retiré pendant l'exécution.
-        if not self._permissions.check(*identity):
+        # L'accord a pu être retiré pendant l'exécution. Un octroi à usage unique
+        # est déjà consommé : c'est alors le client qui bloque l'envoi.
+        if permission not in SINGLE_USE_PERMISSIONS and not self._permissions.check(
+            *identity
+        ):
             logger.warning(
                 "Result discarded, no grant: agent=%s operation=%s", agent_id, label
             )

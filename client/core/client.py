@@ -32,7 +32,7 @@ from client.modules.network_info import get_network_info
 from client.modules.security_audit import run_audit
 from client.modules.system_info import get_system_info
 from client.services.consent_manager import LocalConsentManager
-from client.services.logger import logger
+from client.services.logger import display, logger
 from shared.diagnostics import describe_operation
 from shared.file_search import describe_criteria
 from shared.protocol import (
@@ -372,11 +372,11 @@ class PRASClient:
             self.pending_request_id = request_id
             self.transfer_status = "Pending"
 
-            print("\n[TRANSFER] Demande enregistrée par le serveur.")
+            display("\n[TRANSFER] Demande enregistrée par le serveur.")
 
-            print(f"Request ID : {self.pending_request_id}")
+            display(f"Request ID : {self.pending_request_id}")
 
-            print("En attente de la décision de l'opérateur.")
+            display("En attente de la décision de l'opérateur.")
 
         elif message_type == MESSAGE_TRANSFER_DECISION:
             request_id = message.get("request_id")
@@ -390,7 +390,7 @@ class PRASClient:
                 return
 
             if message.get("approved") is not True:
-                print("\n[TRANSFER] Demande refusée par l'opérateur.")
+                display("\n[TRANSFER] Demande refusée par l'opérateur.")
 
                 self._reset_transfer_state()
                 return
@@ -401,9 +401,9 @@ class PRASClient:
 
             self.transfer_status = "AwaitingLocalConfirmation"
 
-            print("\n[TRANSFER] Demande approuvée par l'opérateur.")
+            display("\n[TRANSFER] Demande approuvée par l'opérateur.")
 
-            print("Tapez 'confirm' dans la console locale pour autoriser l'envoi.")
+            display("Tapez 'confirm' dans la console locale pour autoriser l'envoi.")
 
         elif message_type == MESSAGE_TRANSFER_READY:
             if self.transfer_status != "Confirmed":
@@ -460,13 +460,13 @@ class PRASClient:
             success = message.get("success") is True
 
             if success:
-                print("\n[TRANSFER] Transfert terminé avec succès.")
+                display("\n[TRANSFER] Transfert terminé avec succès.")
 
-                print(f"Fichier : {message.get('filename')}")
+                display(f"Fichier : {message.get('filename')}")
 
-                print(f"Taille : {message.get('size')} octets")
+                display(f"Taille : {message.get('size')} octets")
 
-                print(f"SHA-256 : {message.get('sha256')}")
+                display(f"SHA-256 : {message.get('sha256')}")
 
             else:
                 error_message = message.get(
@@ -474,7 +474,7 @@ class PRASClient:
                     message.get("error", "Erreur inconnue."),
                 )
 
-                print(f"\n[TRANSFER] {error_message}")
+                display(f"\n[TRANSFER] {error_message}")
 
             self._reset_transfer_state()
 
@@ -505,10 +505,10 @@ class PRASClient:
 
         logger.info("Consent requested by operator: %s", request.permission)
 
-        print("\n========== DEMANDE DE L'OPÉRATEUR ==========")
-        print(f"Action    : {request.description}")
-        print(f"Motif     : {request.reason or 'non précisé'}")
-        print(
+        display("\n========== DEMANDE DE L'OPÉRATEUR ==========")
+        display(f"Action    : {request.description}")
+        display(f"Motif     : {request.reason or 'non précisé'}")
+        display(
             "Durée     : "
             + (
                 "pour cette seule opération"
@@ -516,10 +516,12 @@ class PRASClient:
                 else f"accord valable {PERMISSION_DURATION} s"
             )
         )
-        print(f"Accepter  : accept {request.number}")
-        print(f"Refuser   : refuse {request.number}")
-        print(f"Sans réponse sous {CONSENT_REQUEST_TIMEOUT} s, la demande est refusée.")
-        print("============================================")
+        display(f"Accepter  : accept {request.number}")
+        display(f"Refuser   : refuse {request.number}")
+        display(
+            f"Sans réponse sous {CONSENT_REQUEST_TIMEOUT} s, la demande est refusée."
+        )
+        display("============================================")
 
     async def _send_consent_response(self, request_id, approved, error=None):
         await self._send(
@@ -535,7 +537,7 @@ class PRASClient:
         try:
             number = int(argument)
         except ValueError:
-            print("Usage : accept <numéro> ou refuse <numéro>")
+            display("Usage : accept <numéro> ou refuse <numéro>")
             return
 
         try:
@@ -557,7 +559,7 @@ class PRASClient:
             await self._send_consent_response(request.request_id, approved)
 
         except (ValueError, OSError) as error:
-            print(f"[!] {error}")
+            display(f"[!] {error}")
             return
 
         logger.info(
@@ -565,15 +567,15 @@ class PRASClient:
             "accepted" if approved else "refused",
             request.permission,
         )
-        print("[+] Demande acceptée." if approved else "[+] Demande refusée.")
+        display("[+] Demande acceptée." if approved else "[+] Demande refusée.")
 
     async def _revoke_consent(self, permission):
         if not self.consents.revoke(permission):
-            print("[!] Aucun accord actif pour cette permission.")
+            display("[!] Aucun accord actif pour cette permission.")
             return
 
         logger.info("Consent revoked by local user: %s", permission)
-        print(f"[+] Accord retiré : {permission}")
+        display(f"[+] Accord retiré : {permission}")
 
         # Le retrait local suffit à bloquer l'opération, même si l'envoi échoue.
         try:
@@ -588,17 +590,17 @@ class PRASClient:
         active = self.consents.active_permissions()
 
         if not pending and not active and not self.receiver.active_offer:
-            print("[*] Aucune demande en attente, aucun accord actif.")
+            display("[*] Aucune demande en attente, aucun accord actif.")
 
         for request in pending:
-            print(f"En attente : {request.number} - {request.permission}")
+            display(f"En attente : {request.number} - {request.permission}")
 
         if offer := self.receiver.active_offer:
-            print(f"Réception en cours : {offer.filename} (cancel pour l'arrêter)")
+            display(f"Réception en cours : {offer.filename} (cancel pour l'arrêter)")
 
         for (permission, operation_id), remaining in active.items():
             label = f"{permission} [{operation_id}]" if operation_id else permission
-            print(f"Accord actif : {label} (encore {remaining:.0f} s)")
+            display(f"Accord actif : {label} (encore {remaining:.0f} s)")
 
     async def _run_with_consent(
         self, message, result_type, permission, operation_id, announcement, collect
@@ -611,7 +613,7 @@ class PRASClient:
         result = {"type": result_type, "request_id": message.get("request_id")}
 
         if self.consents.is_allowed(permission, operation_id):
-            print(f"\n[OPÉRATEUR] {announcement}")
+            display(f"\n[OPÉRATEUR] {announcement}")
             logger.info("Operation started: %s", announcement)
 
             try:
@@ -690,7 +692,7 @@ class PRASClient:
                 return {"error": ERROR_CAPTURE_DECLINED}
             except CameraUnavailableError as error:
                 logger.warning("Camera unavailable.")
-                print(f"[CAPTURE] {error}")
+                display(f"[CAPTURE] {error}")
                 return {"error": ERROR_CAMERA_UNAVAILABLE}
 
             return {"image": base64.b64encode(content).decode("ascii")}
@@ -709,11 +711,11 @@ class PRASClient:
 
     def _decide_capture(self, share):
         if not self.capturer.decide(share):
-            print("[!] Aucune capture en attente de décision.")
+            display("[!] Aucune capture en attente de décision.")
             return
 
         logger.info("Image %s by local user.", "shared" if share else "deleted")
-        print("[CAPTURE] " + ("Envoi de l'image." if share else "Image supprimée."))
+        display("[CAPTURE] " + ("Envoi de l'image." if share else "Image supprimée."))
 
     async def _handle_file_search_request(self, message):
         try:
@@ -733,7 +735,7 @@ class PRASClient:
             results, incomplete = await asyncio.to_thread(
                 self.searcher.search, criteria
             )
-            print(f"[OPÉRATEUR] Recherche terminée : {len(results)} résultat(s).")
+            display(f"[OPÉRATEUR] Recherche terminée : {len(results)} résultat(s).")
             return {"results": results, "incomplete": incomplete}
 
         await self._run_with_consent(
@@ -760,7 +762,7 @@ class PRASClient:
             else:
                 path = self.receiver.complete(transfer_id)
                 logger.info("File received and verified: %s", path.name)
-                print(f"\n[RÉCEPTION] Fichier vérifié et enregistré : {path}")
+                display(f"\n[RÉCEPTION] Fichier vérifié et enregistré : {path}")
 
         except (ReceptionError, ValueError) as error:
             self.receiver.abort(transfer_id)
@@ -769,7 +771,7 @@ class PRASClient:
 
             # Une annulation ou une expiration a déjà été annoncée.
             if code != ERROR_TRANSFER_CANCELLED:
-                print(f"\n[RÉCEPTION] Échec : {error}")
+                display(f"\n[RÉCEPTION] Échec : {error}")
 
             await self._send({**result, "ok": False, "error": code})
             return
@@ -801,12 +803,12 @@ class PRASClient:
 
         if self.receiver.abort(transfer_id) or self.consents.discard(transfer_id):
             logger.info("File reception cancelled by server.")
-            print("\n[RÉCEPTION] Transfert annulé par le serveur.")
+            display("\n[RÉCEPTION] Transfert annulé par le serveur.")
 
     def _expire_reception(self, transfer_id):
         if self.receiver.abort(transfer_id):
             logger.warning("File reception expired.")
-            print("\n[RÉCEPTION] Délai dépassé, réception abandonnée.")
+            display("\n[RÉCEPTION] Délai dépassé, réception abandonnée.")
 
     async def _handle_diagnostic_request(self, message):
         try:
@@ -845,11 +847,11 @@ class PRASClient:
 
     async def _request_file(self, filename):
         if not self.connected:
-            print("[!] Client non connecté.")
+            display("[!] Client non connecté.")
             return
 
         if self.transfer_status != "Idle":
-            print("[!] Une demande de transfert est déjà en cours.")
+            display("[!] Une demande de transfert est déjà en cours.")
             return
 
         try:
@@ -870,7 +872,7 @@ class PRASClient:
                 }
             )
 
-            print("\n[TRANSFER] Demande envoyée au serveur.")
+            display("\n[TRANSFER] Demande envoyée au serveur.")
 
         except (
             ValueError,
@@ -878,7 +880,7 @@ class PRASClient:
             FileNotFoundError,
         ) as error:
             self._reset_transfer_state()
-            print(f"[!] {error}")
+            display(f"[!] {error}")
 
         except Exception:
             self._reset_transfer_state()
@@ -887,11 +889,11 @@ class PRASClient:
 
     async def _confirm_transfer(self):
         if self.transfer_status != "AwaitingLocalConfirmation":
-            print("[!] Aucune demande approuvée à confirmer.")
+            display("[!] Aucune demande approuvée à confirmer.")
             return
 
         if not self.outgoing_file or not self.pending_request_id:
-            print("[!] Informations de transfert manquantes.")
+            display("[!] Informations de transfert manquantes.")
             return
 
         try:
@@ -919,10 +921,10 @@ class PRASClient:
 
             self.transfer_status = "Confirmed"
 
-            print("[TRANSFER] Confirmation locale envoyée. En attente du serveur.")
+            display("[TRANSFER] Confirmation locale envoyée. En attente du serveur.")
 
         except Exception as error:
-            print(f"[!] Confirmation impossible : {error}")
+            display(f"[!] Confirmation impossible : {error}")
 
             await self._cancel_transfer()
 
@@ -938,7 +940,7 @@ class PRASClient:
             for chunk in self.file_manager.read_chunks(filename):
                 # Arrêt immédiat si l'utilisateur annule.
                 if self.transfer_status == "Cancelling":
-                    print("\n[TRANSFER] Envoi interrompu : annulation demandée.")
+                    display("\n[TRANSFER] Envoi interrompu : annulation demandée.")
                     return
 
                 if len(chunk) > TRANSFER_CHUNK_SIZE:
@@ -958,7 +960,7 @@ class PRASClient:
 
             # Ne jamais envoyer COMPLETE après une annulation.
             if self.transfer_status == "Cancelling":
-                print("\n[TRANSFER] Envoi interrompu : annulation demandée.")
+                display("\n[TRANSFER] Envoi interrompu : annulation demandée.")
                 return
 
             if total_sent != self.outgoing_file["size"]:
@@ -973,7 +975,7 @@ class PRASClient:
 
             self.transfer_status = "Finalizing"
 
-            print(
+            display(
                 "\n[TRANSFER] Tous les blocs ont été envoyés. "
                 "Vérification serveur en cours."
             )
@@ -1001,27 +1003,27 @@ class PRASClient:
         """
 
         if not self.connected:
-            print("[!] Client non connecté.")
+            display("[!] Client non connecté.")
             return False
 
         # Le prochain bloc sera refusé, ce qui arrête aussi le serveur.
         if offer := self.receiver.abort():
             logger.info("File reception cancelled by local user.")
-            print(f"[RÉCEPTION] Réception annulée : {offer.filename}")
+            display(f"[RÉCEPTION] Réception annulée : {offer.filename}")
             return True
 
         if self.transfer_status == "Idle":
-            print("[!] Aucun transfert à annuler.")
+            display("[!] Aucun transfert à annuler.")
             return False
 
         if self.transfer_status == "Cancelling":
-            print("[!] Une annulation est déjà en cours.")
+            display("[!] Une annulation est déjà en cours.")
             return False
 
         # L'autorisation a déjà été consommée côté serveur,
         # mais le serveur n'a pas encore communiqué le transfer_id.
         if self.transfer_status == "Confirmed" and not self.active_transfer_id:
-            print(
+            display(
                 "[!] Le serveur prépare le transfert. "
                 "Attendez TRANSFER_READY avant de l'annuler."
             )
@@ -1051,13 +1053,13 @@ class PRASClient:
                 )
 
             else:
-                print(
+                display(
                     "[!] Le serveur n'a pas encore enregistré "
                     "la demande. Réessayez dans quelques instants."
                 )
                 return False
 
-            print(
+            display(
                 "[TRANSFER] Annulation envoyée. "
                 "En attente de la confirmation du serveur."
             )
@@ -1065,7 +1067,7 @@ class PRASClient:
             return True
 
         except Exception as error:
-            print(f"[!] Impossible d'envoyer l'annulation : {error}")
+            display(f"[!] Impossible d'envoyer l'annulation : {error}")
 
             # Ne pas laisser le client bloqué en état Cancelling
             # si l'envoi de l'annulation a échoué.
@@ -1083,25 +1085,25 @@ class PRASClient:
         self.transfer_status = "Idle"
 
     async def _local_console(self):
-        print("\n========== PRAS CLIENT CONSOLE ==========")
+        display("\n========== PRAS CLIENT CONSOLE ==========")
 
-        print("Commandes disponibles :")
-        print("  help             Afficher l'aide")
-        print("  send <fichier>   Demander un transfert")
-        print("  confirm          Confirmer un transfert approuvé")
-        print("  cancel           Annuler un envoi ou une réception")
-        print("  accept <numéro>  Accepter une demande de l'opérateur")
-        print("  refuse <numéro>  Refuser une demande de l'opérateur")
-        print("  share            Envoyer l'image affichée")
-        print("  discard          Supprimer l'image affichée")
-        print("  consents         Afficher les demandes et accords en cours")
-        print("  revoke <perm.>   Retirer un accord, ex. diagnostics.ping")
-        print("  status           Afficher l'état du client")
-        print("  exit             Quitter le client")
+        display("Commandes disponibles :")
+        display("  help             Afficher l'aide")
+        display("  send <fichier>   Demander un transfert")
+        display("  confirm          Confirmer un transfert approuvé")
+        display("  cancel           Annuler un envoi ou une réception")
+        display("  accept <numéro>  Accepter une demande de l'opérateur")
+        display("  refuse <numéro>  Refuser une demande de l'opérateur")
+        display("  share            Envoyer l'image affichée")
+        display("  discard          Supprimer l'image affichée")
+        display("  consents         Afficher les demandes et accords en cours")
+        display("  revoke <perm.>   Retirer un accord, ex. diagnostics.ping")
+        display("  status           Afficher l'état du client")
+        display("  exit             Quitter le client")
 
-        print("=========================================")
+        display("=========================================")
 
-        print(
+        display(
             "\nRépertoire autorisé :",
             self.file_manager.root,
         )
@@ -1129,7 +1131,7 @@ class PRASClient:
             action = parts[0].lower()
 
             if action == "help":
-                print(
+                display(
                     "help | send <fichier> | confirm | cancel | accept <numéro> | "
                     "refuse <numéro> | share | discard | consents | "
                     "revoke <permission> | status | exit"
@@ -1137,7 +1139,7 @@ class PRASClient:
 
             elif action == "send":
                 if len(parts) != 2:
-                    print("Usage : send <nom_du_fichier>")
+                    display("Usage : send <nom_du_fichier>")
                     continue
 
                 await self._request_file(parts[1])
@@ -1164,17 +1166,17 @@ class PRASClient:
                 await self._revoke_consent(parts[1] if len(parts) == 2 else "")
 
             elif action == "status":
-                print("Connecté :", self.connected)
-                print("État du transfert :", self.transfer_status)
-                print("Request ID :", self.pending_request_id)
-                print("Transfer ID :", self.active_transfer_id)
+                display("Connecté :", self.connected)
+                display("État du transfert :", self.transfer_status)
+                display("Request ID :", self.pending_request_id)
+                display("Transfer ID :", self.active_transfer_id)
 
             elif action == "exit":
                 await self.stop()
                 break
 
             else:
-                print("[!] Commande inconnue. Tapez help.")
+                display("[!] Commande inconnue. Tapez help.")
 
     async def _close_connection(self):
         async with self.connection_lock:

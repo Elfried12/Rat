@@ -1,3 +1,4 @@
+from server.services.audit_logger import display
 from shared.security_audit import (
     AUDIT_CHECKS,
     STATUS_OK,
@@ -13,13 +14,13 @@ STATUS_LABELS = {
 
 
 def show_banner():
-    print("\n" + "=" * 45)
-    print("       PRAS - REMOTE ADMINISTRATION")
-    print("=" * 45)
+    display("\n" + "=" * 45)
+    display("       PRAS - REMOTE ADMINISTRATION")
+    display("=" * 45)
 
 
 def show_help():
-    print("""
+    display("""
 Commandes disponibles :
 
   help                 Afficher cette aide
@@ -51,103 +52,103 @@ Commandes disponibles :
 
 
 def show_sessions(sessions):
-    print("\n========== CONNECTED AGENTS ==========")
+    display("\n========== CONNECTED AGENTS ==========")
 
     if not sessions:
-        print("[!] No agents connected.")
+        display("[!] No agents connected.")
         return
 
     for agent_id, session in sessions.items():
         hostname = session.system_info.get("hostname", "Unknown")
         operating_system = session.system_info.get("platform", "Unknown")
 
-        print(f"\n[+] Agent ID : {agent_id}")
-        print(f"    Hostname : {hostname}")
-        print(f"    OS       : {operating_system}")
-        print(f"    Address  : {session.address}")
-        print(f"    Status   : {session.status}")
-        print(f"    Connected: {session.connected_at}")
-        print(f"    Last seen: {session.last_seen}")
+        display(f"\n[+] Agent ID : {agent_id}")
+        display(f"    Hostname : {hostname}")
+        display(f"    OS       : {operating_system}")
+        display(f"    Address  : {session.address}")
+        display(f"    Status   : {session.status}")
+        display(f"    Connected: {session.connected_at}")
+        display(f"    Last seen: {session.last_seen}")
 
-    print("\n======================================")
+    display("\n======================================")
 
 
 def show_audit_report(checks):
-    print("\n========== AUDIT DE SÉCURITÉ ==========")
+    display("\n========== AUDIT DE SÉCURITÉ ==========")
 
     for entry in checks:
         check = AUDIT_CHECKS[entry["check"]]
 
-        print(f"\n{STATUS_LABELS[entry['status']]:<8} {check.title}")
-        print(f"         {entry['detail']}")
+        display(f"\n{STATUS_LABELS[entry['status']]:<8} {check.title}")
+        display(f"         {entry['detail']}")
 
         if entry["status"] == STATUS_RISK:
-            print(f"         Conseil : {check.recommendation}")
+            display(f"         Conseil : {check.recommendation}")
 
     statuses = [entry["status"] for entry in checks]
-    print(
+    display(
         f"\n{statuses.count(STATUS_RISK)} risque(s), "
         f"{statuses.count(STATUS_OK)} contrôle(s) satisfaisant(s), "
         f"{statuses.count(STATUS_UNKNOWN)} non vérifiable(s)."
     )
-    print("=======================================")
+    display("=======================================")
 
 
 def show_search_results(results, incomplete):
     if not results:
-        print("[*] Aucun fichier trouvé.")
+        display("[*] Aucun fichier trouvé.")
 
     for result in results:
         size = format_bytes(result["size"])
-        print(f"  {result['modified']}  {size:>12}  {result['path']}")
+        display(f"  {result['modified']}  {size:>12}  {result['path']}")
 
     if incomplete:
-        print("[!] Recherche incomplète : limite atteinte. Précisez les critères.")
+        display("[!] Recherche incomplète : limite atteinte. Précisez les critères.")
 
 
 def show_outgoing_files(root, files):
-    print(f"\nDossier d'envoi : {root}")
+    display(f"\nDossier d'envoi : {root}")
 
     if not files:
-        print("[*] Aucun fichier. Déposez-y ceux que vous voulez envoyer.")
+        display("[*] Aucun fichier. Déposez-y ceux que vous voulez envoyer.")
 
     for name, size in files:
-        print(f"  {name} ({format_bytes(size)})")
+        display(f"  {name} ({format_bytes(size)})")
 
 
 def show_diagnostics(diagnostics):
-    print("\n========== DIAGNOSTICS ==========")
+    display("\n========== DIAGNOSTICS ==========")
 
     for diagnostic in diagnostics:
-        print(f"\nrun {diagnostic.usage}")
-        print(f"  {diagnostic.description}")
-        print(f"  Permission : {diagnostic.permission}")
-        print(f"  Durée max. : {diagnostic.timeout} s")
+        display(f"\nrun {diagnostic.usage}")
+        display(f"  {diagnostic.description}")
+        display(f"  Permission : {diagnostic.permission}")
+        display(f"  Durée max. : {diagnostic.timeout} s")
 
-    print("\nLes destinations autorisées sont fixées sur chaque poste client.")
-    print("=================================")
+    display("\nLes destinations autorisées sont fixées sur chaque poste client.")
+    display("=================================")
 
 
 def show_permissions(permissions):
     """Affiche des couples (octroi, durée restante en secondes)."""
 
-    print("\n========== ACTIVE PERMISSIONS ==========")
+    display("\n========== ACTIVE PERMISSIONS ==========")
 
     if not permissions:
-        print("[*] Aucune permission active.")
+        display("[*] Aucune permission active.")
 
     for grant, remaining in permissions:
         usage = "unique" if grant.single_use else "réutilisable"
 
-        print(f"\nPermission ID : {grant.grant_id}")
-        print(f"Agent         : {grant.agent_id}")
-        print(f"Session       : {grant.session_id}")
-        print(f"Permission    : {grant.permission}")
-        print(f"Opération     : {grant.operation_id or '-'}")
-        print(f"Usage         : {usage}")
-        print(f"Expire dans   : {remaining:.0f} s")
+        display(f"\nPermission ID : {grant.grant_id}")
+        display(f"Agent         : {grant.agent_id}")
+        display(f"Session       : {grant.session_id}")
+        display(f"Permission    : {grant.permission}")
+        display(f"Opération     : {grant.operation_id or '-'}")
+        display(f"Usage         : {usage}")
+        display(f"Expire dans   : {remaining:.0f} s")
 
-    print("\n========================================")
+    display("\n========================================")
 
 
 def format_bytes(value):
@@ -169,16 +170,16 @@ def format_bytes(value):
 
 
 def show_network_info(network_info):
-    print("\n========== NETWORK INFORMATION ==========")
+    display("\n========== NETWORK INFORMATION ==========")
 
     if not isinstance(network_info, dict):
-        print("[!] Network information unavailable.")
+        display("[!] Network information unavailable.")
         return
 
     interfaces = network_info.get("interfaces", [])
 
     if not interfaces:
-        print("[!] No network interfaces available.")
+        display("[!] No network interfaces available.")
         return
 
     for interface in interfaces:
@@ -188,17 +189,17 @@ def show_network_info(network_info):
         name = interface.get("name", "Unknown")
         status = "Active" if interface.get("is_up") else "Inactive"
 
-        print(f"\nInterface         : {name}")
+        display(f"\nInterface         : {name}")
         primary = interface.get("is_primary", False)
         valid_ipv4 = interface.get("has_valid_ipv4", False)
 
-        print(f"Primary           : {'Yes' if primary else 'No'}")
-        print(f"Valid IPv4        : {'Yes' if valid_ipv4 else 'No'}")
-        print(f"Status            : {status}")
-        print(f"Speed             : {interface.get('speed_mbps', 'Unknown')} Mbps")
-        print(f"MTU               : {interface.get('mtu', 'Unknown')}")
+        display(f"Primary           : {'Yes' if primary else 'No'}")
+        display(f"Valid IPv4        : {'Yes' if valid_ipv4 else 'No'}")
+        display(f"Status            : {status}")
+        display(f"Speed             : {interface.get('speed_mbps', 'Unknown')} Mbps")
+        display(f"MTU               : {interface.get('mtu', 'Unknown')}")
 
-        print("\nAddresses:")
+        display("\nAddresses:")
 
         addresses = interface.get("addresses", [])
 
@@ -210,53 +211,53 @@ def show_network_info(network_info):
                 address_type = address.get("type", "Unknown")
                 address_value = address.get("address", "Unknown")
 
-                print(f"  {address_type:<8}: {address_value}")
+                display(f"  {address_type:<8}: {address_value}")
         else:
-            print("  No addresses available.")
+            display("  No addresses available.")
 
-        print("\nTraffic counters:")
-        print(f"  Sent             : {format_bytes(interface.get('bytes_sent', 0))}")
-        print(
+        display("\nTraffic counters:")
+        display(f"  Sent             : {format_bytes(interface.get('bytes_sent', 0))}")
+        display(
             f"  Received         : {format_bytes(interface.get('bytes_received', 0))}"
         )
 
-    print("\n==========================================")
+    display("\n==========================================")
 
 
 def show_agent_info(session):
     info = session.system_info or {}
 
-    print("\n========== AGENT INFORMATION ==========")
+    display("\n========== AGENT INFORMATION ==========")
 
-    print(f"Agent ID          : {session.agent_id}")
-    print(f"Hostname          : {info.get('hostname', 'Unknown')}")
-    print(f"Operating System  : {info.get('platform', 'Unknown')}")
-    print(f"OS Version        : {info.get('platform_version', 'Unknown')}")
-    print(f"Architecture      : {info.get('architecture', 'Unknown')}")
+    display(f"Agent ID          : {session.agent_id}")
+    display(f"Hostname          : {info.get('hostname', 'Unknown')}")
+    display(f"Operating System  : {info.get('platform', 'Unknown')}")
+    display(f"OS Version        : {info.get('platform_version', 'Unknown')}")
+    display(f"Architecture      : {info.get('architecture', 'Unknown')}")
 
-    print("\n---------- PROCESSOR ----------")
-    print(f"Processor         : {info.get('processor', 'Unknown')}")
-    print(f"Physical cores    : {info.get('cpu_cores', 'Unknown')}")
-    print(f"Logical processors: {info.get('logical_processors', 'Unknown')}")
+    display("\n---------- PROCESSOR ----------")
+    display(f"Processor         : {info.get('processor', 'Unknown')}")
+    display(f"Physical cores    : {info.get('cpu_cores', 'Unknown')}")
+    display(f"Logical processors: {info.get('logical_processors', 'Unknown')}")
 
-    print("\n---------- MEMORY ----------")
-    print(f"Total RAM         : {info.get('ram_total_gb', 'Unknown')} GB")
-    print(f"Available RAM     : {info.get('ram_available_gb', 'Unknown')} GB")
+    display("\n---------- MEMORY ----------")
+    display(f"Total RAM         : {info.get('ram_total_gb', 'Unknown')} GB")
+    display(f"Available RAM     : {info.get('ram_available_gb', 'Unknown')} GB")
 
-    print("\n---------- STORAGE ----------")
-    print(f"Total disk        : {info.get('disk_total_gb', 'Unknown')} GB")
-    print(f"Free disk         : {info.get('disk_free_gb', 'Unknown')} GB")
+    display("\n---------- STORAGE ----------")
+    display(f"Total disk        : {info.get('disk_total_gb', 'Unknown')} GB")
+    display(f"Free disk         : {info.get('disk_free_gb', 'Unknown')} GB")
 
     if session.network_info_at:
-        print(f"\nRéseau consulté le : {session.network_info_at}")
+        display(f"\nRéseau consulté le : {session.network_info_at}")
         show_network_info(session.network_info)
     else:
-        print("\n[*] Réseau non consulté. Utilisez la commande 'network'.")
+        display("\n[*] Réseau non consulté. Utilisez la commande 'network'.")
 
-    print("\n---------- CONNECTION ----------")
-    print(f"IP Address        : {session.address}")
-    print(f"Connected at      : {session.connected_at}")
-    print(f"Last seen         : {session.last_seen}")
-    print(f"Status            : {session.status}")
+    display("\n---------- CONNECTION ----------")
+    display(f"IP Address        : {session.address}")
+    display(f"Connected at      : {session.connected_at}")
+    display(f"Last seen         : {session.last_seen}")
+    display(f"Status            : {session.status}")
 
-    print("=======================================")
+    display("=======================================")

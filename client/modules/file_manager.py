@@ -6,6 +6,7 @@ from client.config.settings import (
     MAX_TRANSFER_SIZE,
     TRANSFER_CHUNK_SIZE,
 )
+from client.services.logger import display
 
 
 class ClientFileManager:
@@ -80,11 +81,11 @@ class ClientFileManager:
         source, size = self.validate_file(filename)
         checksum = self.calculate_sha256(source)
 
-        print("\n========== TRANSFER CONFIRMATION ==========")
-        print(f"File       : {source.name}")
-        print(f"Size       : {size} bytes")
-        print(f"SHA-256    : {checksum}")
-        print("===========================================")
+        display("\n========== TRANSFER CONFIRMATION ==========")
+        display(f"File       : {source.name}")
+        display(f"Size       : {size} bytes")
+        display(f"SHA-256    : {checksum}")
+        display("===========================================")
 
         confirmation = (
             input("Autoriser le transfert de ce fichier ? (oui/non) : ").strip().lower()

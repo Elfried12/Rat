@@ -1,6 +1,7 @@
 import asyncio
 
 from client.core.client import PRASClient
+from client.services.logger import logger
 
 
 async def main():
@@ -19,4 +20,4 @@ if __name__ == "__main__":
         asyncio.run(main())
 
     except KeyboardInterrupt:
-        print("\n[!] Client stopped.")
+        logger.info("PRAS client stopped (interrupted).")

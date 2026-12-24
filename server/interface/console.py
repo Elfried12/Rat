@@ -2,6 +2,7 @@ import asyncio
 
 from server.interface.command_handler import CommandHandler
 from server.interface.formatter import show_banner, show_help
+from server.services.audit_logger import display
 
 
 class ServerConsole:
@@ -25,8 +26,8 @@ class ServerConsole:
                 await self.handler.execute(command)
 
             except EOFError:
-                print("\n[*] Console input closed.")
+                display("\n[*] Console input closed.")
                 self.handler.running = False
 
             except KeyboardInterrupt:
-                print("\n[*] Use 'exit' to stop the server.")
+                display("\n[*] Use 'exit' to stop the server.")

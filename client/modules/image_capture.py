@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 from client.modules import camera, screenshot
-from client.services.logger import logger
+from client.services.logger import display, logger
 from shared.protocol import (
     MAX_CAPTURE_SIZE,
     MESSAGE_CAMERA_SNAPSHOT_REQUEST,
@@ -135,7 +135,7 @@ class ImageCapturer:
     async def capture(self, source):
         """Retourne l'image à envoyer, ou lève CaptureDeclinedError."""
 
-        print(f"[CAPTURE] {source.countdown} dans {CAPTURE_DELAY} s.")
+        display(f"[CAPTURE] {source.countdown} dans {CAPTURE_DELAY} s.")
         await asyncio.sleep(CAPTURE_DELAY)
 
         async with asyncio.timeout(GRAB_TIMEOUT):
@@ -154,7 +154,7 @@ class ImageCapturer:
                 shared = await self._decision
 
         except TimeoutError:
-            print("\n[CAPTURE] Sans réponse : image supprimée, rien n'a été envoyé.")
+            display("\n[CAPTURE] Sans réponse : image supprimée, rien n'a été envoyé.")
             raise CaptureDeclinedError from None
 
         finally:
@@ -169,14 +169,14 @@ class ImageCapturer:
     def _present(self, label, path, size):
         opened = open_preview(path)
 
-        print(f"\n========== APERÇU : {label.upper()} ==========")
-        print(f"Image     : {path} ({size // 1024} Ko)")
-        print(
+        display(f"\n========== APERÇU : {label.upper()} ==========")
+        display(f"Image     : {path} ({size // 1024} Ko)")
+        display(
             "Vérifiez l'image qui vient de s'ouvrir."
             if opened
             else "Ouvrez ce fichier pour vérifier l'image."
         )
-        print("Envoyer   : share")
-        print("Supprimer : discard")
-        print(f"Sans réponse sous {self._timeout} s, l'image est supprimée.")
-        print("==========================================")
+        display("Envoyer   : share")
+        display("Supprimer : discard")
+        display(f"Sans réponse sous {self._timeout} s, l'image est supprimée.")
+        display("==========================================")

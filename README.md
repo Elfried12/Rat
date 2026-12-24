@@ -237,6 +237,20 @@ La rotation automatique des journaux est configurée avec :
 
 Les journaux permettent de suivre les événements importants, les connexions et les erreurs.
 
+### Journalisation plutôt qu'affichage brut
+
+PRAS sépare deux canaux :
+
+- **Évènements, connexions et erreurs** passent par le module `logging`
+  (fichier rotatif + console). C'est le cas de toute la logique métier (serveur,
+  autorisations, opérations).
+- **La console interactive** (menus, invites, tableaux) écrit sur la sortie
+  standard via une unique fonction `display()`, point de sortie centralisé qui
+  recopie aussi chaque ligne dans les journaux au niveau debug.
+
+Le code applicatif n'utilise donc pas `print` directement : il appelle `display`
+pour l'interface ou le `logger` pour les évènements.
+
 ## 11. Tests et qualité du code
 
 Lancer l'ensemble des tests :

@@ -1,5 +1,6 @@
 import asyncio
 
+from server.services.audit_logger import display
 from shared.diagnostics import DIAGNOSTICS, get_diagnostic, parse_arguments
 from shared.file_search import parse_search
 
@@ -95,41 +96,41 @@ class CommandHandler:
 
         elif action == "back":
             self.selected_agent = None
-            print("[*] Returned to main console.")
+            display("[*] Returned to main console.")
 
         elif action == "exit":
             self.running = False
 
         else:
-            print(f"[!] Unknown command: {action}")
-            print("[*] Type 'help' to see available commands.")
+            display(f"[!] Unknown command: {action}")
+            display("[*] Type 'help' to see available commands.")
 
     def _interact(self, arguments):
         if len(arguments) != 1:
-            print("[!] Usage: interact <agent_id>")
+            display("[!] Usage: interact <agent_id>")
             return
 
         agent_id = arguments[0]
         session = self.server.sessions.get_session(agent_id)
 
         if session is None:
-            print(f"[!] Agent not found: {agent_id}")
+            display(f"[!] Agent not found: {agent_id}")
             return
 
         self.selected_agent = agent_id
 
-        print(f"[+] Selected agent: {agent_id}")
-        print("[*] Type 'info' to inspect the session or 'back' to return.")
+        display(f"[+] Selected agent: {agent_id}")
+        display("[*] Type 'info' to inspect the session or 'back' to return.")
 
     def _get_selected_session(self):
         if not self.selected_agent:
-            print("[!] Select an agent first using 'interact <agent_id>'.")
+            display("[!] Select an agent first using 'interact <agent_id>'.")
             return None
 
         session = self.server.sessions.get_session(self.selected_agent)
 
         if session is None:
-            print("[!] This agent is no longer connected.")
+            display("[!] This agent is no longer connected.")
             self.selected_agent = None
 
         return session
@@ -153,7 +154,7 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_network_read(session, reason):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _run_diagnostic(self, arguments):
         """Lance un diagnostic du catalogue ; le résultat s'affiche à réception."""
@@ -164,20 +165,20 @@ class CommandHandler:
             return
 
         if not arguments:
-            print("[!] Usage : run <diagnostic> [paramètres]. Voir 'diagnostics'.")
+            display("[!] Usage : run <diagnostic> [paramètres]. Voir 'diagnostics'.")
             return
 
         try:
             diagnostic = get_diagnostic(arguments[0].lower())
             parameters = parse_arguments(diagnostic, arguments[1:])
         except ValueError as error:
-            print(f"[!] {error}")
+            display(f"[!] {error}")
             return
 
         if not self.server.remote_operations.start_diagnostic(
             session, diagnostic, parameters
         ):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _start_audit(self):
         session = self._get_selected_session()
@@ -186,7 +187,7 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_audit(session):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _capture_screen(self, reason):
         session = self._get_selected_session()
@@ -195,7 +196,7 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_capture(session, reason):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _take_photo(self, reason):
         session = self._get_selected_session()
@@ -204,7 +205,7 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_photo(session, reason):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _search_files(self, text):
         """Cherche des fichiers dans les dossiers autorisés par le poste."""
@@ -217,11 +218,11 @@ class CommandHandler:
         try:
             criteria = parse_search(text)
         except ValueError as error:
-            print(f"[!] {error}")
+            display(f"[!] {error}")
             return
 
         if not self.server.remote_operations.start_search(session, criteria):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _push_file(self, filename):
         """Propose un fichier ; l'utilisateur du poste accepte ou refuse."""
@@ -232,11 +233,11 @@ class CommandHandler:
             return
 
         if not filename:
-            print("[!] Usage : push <fichier>. Voir 'files'.")
+            display("[!] Usage : push <fichier>. Voir 'files'.")
             return
 
         if not self.server.remote_operations.start_push(session, filename):
-            print("[!] Une opération est déjà en cours pour cet agent.")
+            display("[!] Une opération est déjà en cours pour cet agent.")
 
     def _cancel_push(self):
         session = self._get_selected_session()
@@ -245,7 +246,7 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.cancel_push(session):
-            print("[!] Aucun envoi à annuler pour cet agent.")
+            display("[!] Aucun envoi à annuler pour cet agent.")
 
     def _show_permissions(self):
         from server.interface.formatter import show_permissions
@@ -263,38 +264,38 @@ class CommandHandler:
         """Révoque immédiatement : retirer un accès ne demande pas confirmation."""
 
         if len(arguments) != 1:
-            print("[!] Usage: revoke <permission_id>")
+            display("[!] Usage: revoke <permission_id>")
             return
 
         grant = self.server.permission_manager.revoke_grant(arguments[0])
 
         if grant is None:
-            print("[!] Permission inconnue ou expirée.")
+            display("[!] Permission inconnue ou expirée.")
             return
 
-        print(f"[+] Permission révoquée : {grant.permission} ({grant.agent_id})")
+        display(f"[+] Permission révoquée : {grant.permission} ({grant.agent_id})")
 
     def _show_transfer_requests(self):
         requests = self.server.transfer_authorization.requests
 
-        print("\n========== TRANSFER REQUESTS ==========")
+        display("\n========== TRANSFER REQUESTS ==========")
 
         if not requests:
-            print("[*] Aucune demande de transfert.")
-            print("=======================================")
+            display("[*] Aucune demande de transfert.")
+            display("=======================================")
             return
 
         for request in requests.values():
-            print(f"\nRequest ID : {request.request_id}")
-            print(f"Agent      : {request.agent_id}")
-            print(f"Session    : {request.session_id}")
-            print(f"Filename   : {request.filename}")
-            print(f"Size       : {request.expected_size} bytes")
-            print(f"SHA-256    : {request.expected_sha256}")
-            print(f"Status     : {request.status}")
-            print(f"Expires    : {request.expires_at.isoformat()}")
+            display(f"\nRequest ID : {request.request_id}")
+            display(f"Agent      : {request.agent_id}")
+            display(f"Session    : {request.session_id}")
+            display(f"Filename   : {request.filename}")
+            display(f"Size       : {request.expected_size} bytes")
+            display(f"SHA-256    : {request.expected_sha256}")
+            display(f"Status     : {request.status}")
+            display(f"Expires    : {request.expires_at.isoformat()}")
 
-        print("\n=======================================")
+        display("\n=======================================")
 
     @staticmethod
     async def _confirm(prompt):
@@ -311,34 +312,34 @@ class CommandHandler:
 
     async def _approve_transfer(self, arguments):
         if len(arguments) != 1:
-            print("[!] Usage: approve <request_id>")
+            display("[!] Usage: approve <request_id>")
             return
 
         request_id = arguments[0]
         request = self.server.transfer_authorization.get_request(request_id)
 
         if request is None:
-            print("[!] Demande inconnue.")
+            display("[!] Demande inconnue.")
             return
 
         if request.status != "Pending":
-            print(f"[!] Demande indisponible : {request.status}")
+            display(f"[!] Demande indisponible : {request.status}")
             return
 
         if not self._is_request_session_active(request):
-            print("[!] Agent déconnecté.")
+            display("[!] Agent déconnecté.")
             return
 
         if not await self._confirm(
             f"Confirmer l'approbation de {request_id} ? (oui/non) : "
         ):
-            print("[*] Approbation annulée.")
+            display("[*] Approbation annulée.")
             return
 
         # La session a pu se terminer pendant la saisie. Le statut et
         # l'expiration de la demande sont revérifiés par approve().
         if not self._is_request_session_active(request):
-            print("[!] Agent déconnecté pendant la confirmation.")
+            display("[!] Agent déconnecté pendant la confirmation.")
             return
 
         try:
@@ -352,35 +353,35 @@ class CommandHandler:
                 approved=True,
             ):
                 request.status = "Pending"
-                print("[!] Impossible de transmettre la décision.")
+                display("[!] Impossible de transmettre la décision.")
                 return
 
-            print("[+] Demande approuvée.")
-            print("[*] En attente de la confirmation locale du client.")
+            display("[+] Demande approuvée.")
+            display("[*] En attente de la confirmation locale du client.")
 
         except (ValueError, PermissionError, TimeoutError) as error:
-            print(f"[!] Approbation impossible : {error}")
+            display(f"[!] Approbation impossible : {error}")
 
     async def _deny_transfer(self, arguments):
         if len(arguments) != 1:
-            print("[!] Usage: deny <request_id>")
+            display("[!] Usage: deny <request_id>")
             return
 
         request_id = arguments[0]
         request = self.server.transfer_authorization.get_request(request_id)
 
         if request is None:
-            print("[!] Demande inconnue.")
+            display("[!] Demande inconnue.")
             return
 
         if request.status != "Pending":
-            print(f"[!] Demande indisponible : {request.status}")
+            display(f"[!] Demande indisponible : {request.status}")
             return
 
         if not await self._confirm(
             f"Confirmer le refus de {request_id} ? (oui/non) : "
         ):
-            print("[*] Refus annulé.")
+            display("[*] Refus annulé.")
             return
 
         try:
@@ -393,13 +394,13 @@ class CommandHandler:
                 request,
                 approved=False,
             ):
-                print(
+                display(
                     "[!] Demande refusée localement, "
                     "mais notification au client impossible."
                 )
                 return
 
-            print("[+] Demande refusée et notification envoyée.")
+            display("[+] Demande refusée et notification envoyée.")
 
         except (ValueError, PermissionError, TimeoutError) as error:
-            print(f"[!] Refus impossible : {error}")
+            display(f"[!] Refus impossible : {error}")

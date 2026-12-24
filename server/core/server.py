@@ -31,7 +31,7 @@ from server.interface.formatter import (
     show_search_results,
 )
 from server.services.agent_storage import AgentStorage
-from server.services.audit_logger import logger
+from server.services.audit_logger import display, logger
 from server.services.audit_reports import AuditReportStore
 from server.services.events import ServerEvents
 from server.services.outgoing_files import OutgoingFileManager
@@ -410,7 +410,7 @@ class PRASServer:
     def _notify_operator(self, text):
         """Affiche un évènement sur la console et l'ajoute au flux web."""
 
-        print(text)
+        display(text)
         self.events.emit(text)
 
     async def start(self):

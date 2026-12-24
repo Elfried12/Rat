@@ -29,13 +29,9 @@ async def _start_web(server):
         logger.error(
             "Web interface could not start on %s:%s (%s)", WEB_HOST, WEB_PORT, error
         )
-        print(f"[!] Interface web indisponible sur {WEB_HOST}:{WEB_PORT} : {error}")
-        print("[!] Le serveur continue sans elle. Changez PRAS_WEB_PORT puis relancez.")
         return None
 
     logger.info("Web interface available on %s://%s:%s", scheme, WEB_HOST, WEB_PORT)
-    print(f"[*] Interface web : {scheme}://{WEB_HOST}:{WEB_PORT}")
-
     return runner
 
 
@@ -96,4 +92,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\n[!] PRAS server stopped.")
+        logger.info("PRAS server stopped (interrupted).")

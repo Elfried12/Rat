@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PRAS — Console opérateur</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>PRAS — Console opérateur</h1>
+  <div id="status" class="status">—</div>
+  <button id="logout" hidden>Déconnexion</button>
+</header>
+
+<section id="login">
+  <h2>Connexion</h2>
+  <p>Entrez le jeton de l'interface web (variable <code>PRAS_WEB_TOKEN</code>).</p>
+  <form id="login-form">
+    <input id="token" type="password" placeholder="Jeton" autocomplete="off" required>
+    <button type="submit">Se connecter</button>
+  </form>
+  <p id="login-error" class="error" hidden>Jeton refusé.</p>
+</section>
+
+<main id="dashboard" hidden>
+  <section>
+    <h2>Agents connectés</h2>
+    <table id="sessions"><thead><tr>
+      <th>Agent</th><th>Hôte</th><th>OS</th><th>Adresse</th><th>État</th><th>Actions</th>
+    </tr></thead><tbody></tbody></table>
+    <p class="empty" id="sessions-empty">Aucun agent connecté.</p>
+  </section>
+
+  <section>
+    <h2>Demandes de transfert</h2>
+    <table id="requests"><thead><tr>
+      <th>Agent</th><th>Fichier</th><th>Taille</th><th>État</th><th>Actions</th>
+    </tr></thead><tbody></tbody></table>
+    <p class="empty" id="requests-empty">Aucune demande.</p>
+  </section>
+
+  <section>
+    <h2>Permissions actives</h2>
+    <table id="permissions"><thead><tr>
+      <th>Agent</th><th>Permission</th><th>Opération</th><th>Type</th><th>Restant</th><th></th>
+    </tr></thead><tbody></tbody></table>
+    <p class="empty" id="permissions-empty">Aucune permission active.</p>
+  </section>
+
+  <section id="detail" hidden>
+    <h2 id="detail-title">Détail</h2>
+    <button id="detail-close">Fermer</button>
+    <div id="detail-body"></div>
+  </section>
+
+  <section>
+    <h2>Évènements</h2>
+    <ul id="events"></ul>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>

@@ -25,6 +25,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.
 - Journalisation des événements côté serveur et client.
+- Console opérateur en texte et interface web optionnelle (voir `docs/web.md`).
 
 ## 3. Technologies utilisées
 
@@ -34,6 +35,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 | asyncio | Communication asynchrone |
 | TLS / cryptography | Sécurisation des communications |
 | psutil | Informations système et réseau |
+| aiohttp | Interface web de l'opérateur |
 | Pillow | Capture d'écran et images |
 | OpenCV | Photo par webcam |
 | Poetry | Gestion des dépendances |
@@ -147,6 +149,8 @@ Le serveur et le client utilisent notamment les variables suivantes :
 | PRAS_SERVER_PORT | Port du serveur côté client |
 | PRAS_AGENT_ID | Identifiant du client |
 | PRAS_SHARED_TOKEN | Secret partagé d'authentification |
+| PRAS_WEB_TOKEN | Jeton de l'interface web (vide = web désactivé) |
+| PRAS_WEB_HOST / PRAS_WEB_PORT | Écoute de l'interface web (défaut 127.0.0.1:8080) |
 | PRAS_DIAGNOSTIC_DESTINATIONS | Destinations de diagnostic supplémentaires, côté client, séparées par des virgules |
 | PRAS_SEARCH_DIRECTORIES | Dossiers de recherche supplémentaires, côté client, séparés par `;` sous Windows |
 
@@ -177,6 +181,16 @@ poetry run python -m client.main
 ```
 
 Avant de lancer le client, vérifier que les paramètres de connexion, l'identifiant de l'agent et le secret partagé sont correctement configurés.
+
+### Activer l'interface web (facultatif)
+
+```bash
+# même terminal que le serveur, avant de le lancer
+export PRAS_WEB_TOKEN="un-secret-long"   # $env:PRAS_WEB_TOKEN sous PowerShell
+poetry run python -m server.main
+```
+
+Puis ouvrir `http://127.0.0.1:8080`. Voir `docs/web.md`.
 
 ## 9. Fonctionnement des transferts de fichiers
 

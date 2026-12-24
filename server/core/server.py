@@ -33,6 +33,7 @@ from server.interface.formatter import (
 from server.services.agent_storage import AgentStorage
 from server.services.audit_logger import logger
 from server.services.audit_reports import AuditReportStore
+from server.services.events import ServerEvents
 from server.services.outgoing_files import OutgoingFileManager
 from server.services.permission_manager import PermissionManager
 from server.services.remote_operations import RemoteOperations
@@ -91,6 +92,12 @@ class PRASServer:
         self.transfer_authorization = TransferAuthorization()
         self.transfer_manager = TransferManager()
         self.outgoing_files = OutgoingFileManager(OUTGOING_ROOT, MAX_TRANSFER_SIZE)
+        self.events = ServerEvents()
+        self.audit_reports = AuditReportStore(AUDIT_ROOT)
+        self.captures = AgentStorage(
+            CAPTURE_ROOT, "capture", "jpg", MAX_CAPTURES_PER_AGENT
+        )
+        self.photos = AgentStorage(CAPTURE_ROOT, "photo", "jpg", MAX_CAPTURES_PER_AGENT)
         self.remote_operations = RemoteOperations(
             permission_manager=self.permission_manager,
             sessions=self.sessions,
@@ -98,13 +105,12 @@ class PRASServer:
             validate_network_info=self.validate_network_info,
             display_network_info=show_network_info,
             display_audit_report=show_audit_report,
-            audit_reports=AuditReportStore(AUDIT_ROOT),
-            captures=AgentStorage(
-                CAPTURE_ROOT, "capture", "jpg", MAX_CAPTURES_PER_AGENT
-            ),
-            photos=AgentStorage(CAPTURE_ROOT, "photo", "jpg", MAX_CAPTURES_PER_AGENT),
+            audit_reports=self.audit_reports,
+            captures=self.captures,
+            photos=self.photos,
             display_search_results=show_search_results,
             outgoing_files=self.outgoing_files,
+            notify=self._notify_operator,
         )
 
         self.server = None
@@ -400,6 +406,12 @@ class PRASServer:
                 "message": message,
             },
         )
+
+    def _notify_operator(self, text):
+        """Affiche un évènement sur la console et l'ajoute au flux web."""
+
+        print(text)
+        self.events.emit(text)
 
     async def start(self):
         self.loop = asyncio.get_running_loop()

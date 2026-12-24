@@ -37,6 +37,12 @@ AUDIT_ROOT = BASE_DIR.parent / "storage" / "audits"
 CAPTURE_ROOT = BASE_DIR.parent / "storage" / "captures"
 MAX_CAPTURES_PER_AGENT = 10
 
+# Interface web de l'opérateur (désactivée tant que PRAS_WEB_TOKEN est absent)
+WEB_HOST = os.getenv("PRAS_WEB_HOST", "127.0.0.1")
+WEB_PORT = int(os.getenv("PRAS_WEB_PORT", "8080"))
+WEB_TOKEN = os.getenv("PRAS_WEB_TOKEN")
+WEB_TLS = os.getenv("PRAS_WEB_TLS", "") not in ("", "0", "false", "False")
+
 MAX_TRANSFER_SIZE = 10 * 1024 * 1024  # 10 Mo
 TRANSFER_CHUNK_SIZE = 64 * 1024  # 64 Ko
 

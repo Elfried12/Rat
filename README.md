@@ -15,7 +15,8 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Authentification des agents.
 - Gestion des sessions et des connexions.
 - Surveillance de l'état des connexions par heartbeat.
-- Collecte volontaire d'informations système et réseau.
+- Collecte d'informations système à la connexion.
+- Consultation du réseau à la demande, après accord de l'utilisateur local.
 - Transfert de fichiers avec demande et validation explicites.
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.

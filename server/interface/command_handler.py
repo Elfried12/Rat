@@ -39,6 +39,9 @@ class CommandHandler:
         elif action == "info":
             self._show_info()
 
+        elif action == "network":
+            self._read_network(" ".join(arguments))
+
         elif action == "requests":
             self._show_transfer_requests()
 
@@ -82,21 +85,39 @@ class CommandHandler:
         print(f"[+] Selected agent: {agent_id}")
         print("[*] Type 'info' to inspect the session or 'back' to return.")
 
-    def _show_info(self):
+    def _get_selected_session(self):
         if not self.selected_agent:
             print("[!] Select an agent first using 'interact <agent_id>'.")
-            return
+            return None
 
         session = self.server.sessions.get_session(self.selected_agent)
 
         if session is None:
             print("[!] This agent is no longer connected.")
             self.selected_agent = None
+
+        return session
+
+    def _show_info(self):
+        session = self._get_selected_session()
+
+        if session is None:
             return
 
         from server.interface.formatter import show_agent_info
 
         show_agent_info(session)
+
+    def _read_network(self, reason):
+        """Demande les informations réseau ; le résultat s'affiche à réception."""
+
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not self.server.remote_operations.start_network_read(session, reason):
+            print("[!] Une consultation est déjà en cours pour cet agent.")
 
     def _show_permissions(self):
         from server.interface.formatter import show_permissions

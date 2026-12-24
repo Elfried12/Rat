@@ -186,3 +186,24 @@ async def test_invalid_revoke_keeps_grants(server, grant, capsys, command, expec
 
     assert expected in capsys.readouterr().out
     assert server.permission_manager.list_active() == [grant]
+
+
+async def test_network_requires_a_selected_agent(server, capsys):
+    server.remote_operations = MagicMock()
+
+    await CommandHandler(server).execute("network")
+
+    assert "Select an agent first" in capsys.readouterr().out
+    server.remote_operations.start_network_read.assert_not_called()
+
+
+async def test_network_passes_the_reason(server):
+    server.remote_operations = MagicMock()
+    handler = CommandHandler(server)
+
+    await handler.execute(f"interact {AGENT_ID}")
+    await handler.execute("network panne Wifi bureau")
+
+    server.remote_operations.start_network_read.assert_called_once_with(
+        server.sessions.get_session(AGENT_ID), "panne Wifi bureau"
+    )

@@ -32,7 +32,7 @@ def get_default_interface():
         if isinstance(data, dict):
             return int(data["InterfaceIndex"])
 
-    except subprocess.SubprocessError, ValueError, KeyError, TypeError:
+    except OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError:
         pass
 
     return None
@@ -70,7 +70,7 @@ def get_interface_indexes():
             and item.get("InterfaceIndex") is not None
         }
 
-    except subprocess.SubprocessError, ValueError, KeyError, TypeError:
+    except OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError:
         return {}
 
 

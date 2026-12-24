@@ -20,15 +20,20 @@ from server.config.settings import (
     SHARED_TOKEN,
 )
 from server.core.connection_manager import ConnectionManager
+from server.interface.formatter import show_network_info
 from server.services.audit_logger import logger
 from server.services.permission_manager import PermissionManager
+from server.services.remote_operations import RemoteOperations
 from server.services.transfer_authorization import TransferAuthorization
 from server.services.transfer_manager import TransferManager
 from shared.protocol import (
     MAX_TRANSFER_CHUNK_SIZE,
+    MESSAGE_CONSENT_RESPONSE,
+    MESSAGE_CONSENT_REVOKED,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
+    MESSAGE_NETWORK_INFO_RESULT,
     MESSAGE_TRANSFER_CANCEL,
     MESSAGE_TRANSFER_COMPLETE,
     MESSAGE_TRANSFER_CONFIRMATION,
@@ -58,6 +63,7 @@ class AgentSession:
     session_id: str
     send_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     status: str = "Connected"
+    network_info_at: str | None = None
 
 
 class PRASServer:
@@ -66,6 +72,13 @@ class PRASServer:
         self.permission_manager = PermissionManager()
         self.transfer_authorization = TransferAuthorization()
         self.transfer_manager = TransferManager()
+        self.remote_operations = RemoteOperations(
+            permission_manager=self.permission_manager,
+            sessions=self.sessions,
+            send=self._send_session_message,
+            validate_network_info=self.validate_network_info,
+            display_network_info=show_network_info,
+        )
 
         self.server = None
         self.loop = None
@@ -420,7 +433,8 @@ class PRASServer:
                 connected_at=now,
                 address=str(address),
                 system_info=self.validate_system_info(hello.get("system_info", {})),
-                network_info=self.validate_network_info(hello.get("network_info", {})),
+                # Jamais lu à la connexion : exige l'accord local.
+                network_info={},
                 last_seen=now,
                 last_activity=now,
                 last_heartbeat=now,
@@ -459,6 +473,7 @@ class PRASServer:
         finally:
             if session is not None:
                 self.transfer_manager.abort_session(session.session_id)
+                self.remote_operations.close_session(session)
 
                 self.permission_manager.revoke_session(
                     session.agent_id,
@@ -475,7 +490,8 @@ class PRASServer:
             except Exception:
                 pass
 
-            if agent_id:
+            # Une connexion rejetée n'est pas la déconnexion d'un agent.
+            if registered:
                 logger.info("Agent disconnected: %s", agent_id)
 
     async def handle_agent_messages(self, session):
@@ -553,6 +569,15 @@ class PRASServer:
 
                 elif message_type == MESSAGE_TRANSFER_CANCEL:
                     await self._handle_transfer_cancel(session, message)
+
+                elif message_type in {
+                    MESSAGE_CONSENT_RESPONSE,
+                    MESSAGE_NETWORK_INFO_RESULT,
+                }:
+                    self.remote_operations.handle_reply(session, message)
+
+                elif message_type == MESSAGE_CONSENT_REVOKED:
+                    self.remote_operations.handle_consent_revoked(session, message)
 
                 elif message_type == MESSAGE_GOODBYE:
                     logger.info("Agent sent GOODBYE: %s", session.agent_id)
@@ -916,6 +941,7 @@ class PRASServer:
             session.writer.close()
 
             self.transfer_manager.abort_session(session.session_id)
+            self.remote_operations.close_session(session)
 
             self.permission_manager.revoke_session(
                 session.agent_id,

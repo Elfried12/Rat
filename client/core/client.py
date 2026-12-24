@@ -12,11 +12,21 @@ from client.core.connection import connect_to_server
 from client.modules.file_manager import ClientFileManager
 from client.modules.network_info import get_network_info
 from client.modules.system_info import get_system_info
+from client.services.consent_manager import (
+    PERMISSION_DESCRIPTIONS,
+    LocalConsentManager,
+)
 from client.services.logger import logger
 from shared.protocol import (
+    CONSENT_REQUEST_TIMEOUT,
+    MESSAGE_CONSENT_REQUEST,
+    MESSAGE_CONSENT_RESPONSE,
+    MESSAGE_CONSENT_REVOKED,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
+    MESSAGE_NETWORK_INFO_REQUEST,
+    MESSAGE_NETWORK_INFO_RESULT,
     MESSAGE_TRANSFER_CANCEL,
     MESSAGE_TRANSFER_COMPLETE,
     MESSAGE_TRANSFER_CONFIRMATION,
@@ -25,6 +35,7 @@ from shared.protocol import (
     MESSAGE_TRANSFER_READY,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_RESULT,
+    PERMISSION_DURATION,
     receive_message,
     send_message,
 )
@@ -33,6 +44,8 @@ QUEUE_LIMIT = 100
 HEARTBEAT_TIMEOUT = 10
 
 CONTROL_MESSAGES = {
+    MESSAGE_CONSENT_REQUEST,
+    MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
     MESSAGE_TRANSFER_CONFIRMATION,
@@ -67,6 +80,7 @@ class PRASClient:
         self.send_lock = asyncio.Lock()
 
         self.file_manager = ClientFileManager()
+        self.consents = LocalConsentManager()
 
         self.outgoing_file = None
         self.pending_request_id = None
@@ -130,7 +144,6 @@ class PRASClient:
                 "agent_id": AGENT_ID,
                 "token": SHARED_TOKEN,
                 "system_info": get_system_info(),
-                "network_info": get_network_info(),
             },
         )
 
@@ -270,7 +283,13 @@ class PRASClient:
     async def _handle_control_message(self, message):
         message_type = message.get("type")
 
-        if message_type == "TRANSFER_REQUESTED":
+        if message_type == MESSAGE_CONSENT_REQUEST:
+            await self._handle_consent_request(message)
+
+        elif message_type == MESSAGE_NETWORK_INFO_REQUEST:
+            await self._handle_network_info_request(message)
+
+        elif message_type == "TRANSFER_REQUESTED":
             request_id = message.get("request_id")
 
             if not isinstance(request_id, str) or not request_id:
@@ -394,6 +413,122 @@ class PRASClient:
                 "Control message received: %s",
                 message_type,
             )
+
+    async def _handle_consent_request(self, message):
+        """Présente la demande. Rien n'est exécuté avant `accept`."""
+
+        try:
+            request = self.consents.add_request(message)
+
+        except (ValueError, PermissionError) as error:
+            logger.warning("Consent request rejected: %s", error)
+            await self._send_consent_response(message.get("request_id"), False)
+            return
+
+        logger.info("Consent requested by operator: %s", request.permission)
+
+        print("\n========== DEMANDE DE L'OPÉRATEUR ==========")
+        print(f"Action    : {PERMISSION_DESCRIPTIONS[request.permission]}")
+        print(f"Motif     : {request.reason or 'non précisé'}")
+        print(f"Durée     : lectures autorisées pendant {PERMISSION_DURATION} s")
+        print(f"Accepter  : accept {request.number}")
+        print(f"Refuser   : refuse {request.number}")
+        print(f"Sans réponse sous {CONSENT_REQUEST_TIMEOUT} s, la demande est refusée.")
+        print("============================================")
+
+    async def _send_consent_response(self, request_id, approved):
+        await self._send(
+            {
+                "type": MESSAGE_CONSENT_RESPONSE,
+                "request_id": request_id,
+                "approved": approved,
+            }
+        )
+
+    async def _answer_consent(self, argument, approved):
+        try:
+            number = int(argument)
+        except ValueError:
+            print("Usage : accept <numéro> ou refuse <numéro>")
+            return
+
+        try:
+            # L'accord local précède la réponse : le serveur peut demander
+            # la lecture dès qu'il la reçoit.
+            if approved:
+                request = self.consents.accept(number)
+            else:
+                request = self.consents.refuse(number)
+
+            await self._send_consent_response(request.request_id, approved)
+
+        except (ValueError, OSError) as error:
+            print(f"[!] {error}")
+            return
+
+        logger.info(
+            "Consent %s by local user: %s",
+            "accepted" if approved else "refused",
+            request.permission,
+        )
+        print("[+] Demande acceptée." if approved else "[+] Demande refusée.")
+
+    async def _revoke_consent(self, permission):
+        if not self.consents.revoke(permission):
+            print("[!] Aucun accord actif pour cette permission.")
+            return
+
+        logger.info("Consent revoked by local user: %s", permission)
+        print(f"[+] Accord retiré : {permission}")
+
+        # Le retrait local suffit à bloquer l'opération, même si l'envoi échoue.
+        try:
+            await self._send(
+                {"type": MESSAGE_CONSENT_REVOKED, "permission": permission}
+            )
+        except OSError as error:
+            logger.warning("Server not notified of revocation: %s", error)
+
+    def _show_consents(self):
+        pending = self.consents.pending_requests()
+        active = self.consents.active_permissions()
+
+        if not pending and not active:
+            print("[*] Aucune demande en attente, aucun accord actif.")
+
+        for request in pending:
+            print(f"En attente : {request.number} - {request.permission}")
+
+        for permission, remaining in active.items():
+            print(f"Accord actif : {permission} (encore {remaining:.0f} s)")
+
+    async def _handle_network_info_request(self, message):
+        """Collecte le réseau si, et seulement si, l'accord local est actif."""
+
+        result = {
+            "type": MESSAGE_NETWORK_INFO_RESULT,
+            "request_id": message.get("request_id"),
+        }
+
+        if self.consents.is_allowed("network.read"):
+            print("\n[RÉSEAU] L'opérateur consulte la configuration réseau.")
+
+            try:
+                # Des appels PowerShell peuvent durer plusieurs secondes.
+                network_info = await asyncio.to_thread(get_network_info)
+            except Exception:
+                logger.exception("Network information collection failed.")
+                await self._send({**result, "error": "collection_failed"})
+                return
+
+            # L'accord a pu être retiré ou expirer pendant la collecte.
+            if self.consents.is_allowed("network.read"):
+                await self._send({**result, "network_info": network_info})
+                logger.info("Network information sent.")
+                return
+
+        logger.warning("Network read blocked: no active local consent.")
+        await self._send({**result, "error": "consent_missing"})
 
     async def _request_file(self, filename):
         if not self.connected:
@@ -636,6 +771,10 @@ class PRASClient:
         print("  send <fichier>   Demander un transfert")
         print("  confirm          Confirmer un transfert approuvé")
         print("  cancel           Annuler une demande ou un transfert")
+        print("  accept <numéro>  Accepter une demande de l'opérateur")
+        print("  refuse <numéro>  Refuser une demande de l'opérateur")
+        print("  consents         Afficher les demandes et accords en cours")
+        print("  revoke <perm.>   Retirer un accord, ex. network.read")
         print("  status           Afficher l'état du client")
         print("  exit             Quitter le client")
 
@@ -669,7 +808,10 @@ class PRASClient:
             action = parts[0].lower()
 
             if action == "help":
-                print("help | send <fichier> | confirm | cancel | status | exit")
+                print(
+                    "help | send <fichier> | confirm | cancel | accept <numéro> | "
+                    "refuse <numéro> | consents | revoke <permission> | status | exit"
+                )
 
             elif action == "send":
                 if len(parts) != 2:
@@ -683,6 +825,18 @@ class PRASClient:
 
             elif action == "cancel":
                 await self._cancel_transfer()
+
+            elif action in {"accept", "refuse"}:
+                await self._answer_consent(
+                    parts[1] if len(parts) == 2 else "",
+                    approved=action == "accept",
+                )
+
+            elif action == "consents":
+                self._show_consents()
+
+            elif action == "revoke":
+                await self._revoke_consent(parts[1] if len(parts) == 2 else "")
 
             elif action == "status":
                 print("Connecté :", self.connected)
@@ -700,6 +854,7 @@ class PRASClient:
     async def _close_connection(self):
         async with self.connection_lock:
             self.connected = False
+            self.consents.clear()
 
             current_task = asyncio.current_task()
 

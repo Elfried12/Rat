@@ -498,6 +498,7 @@ def create_server_for_handle_client_test():
     server.sessions.get_session.return_value = None
     server.sessions.add_session.return_value = True
     server.permission_manager = MagicMock()
+    server.remote_operations = MagicMock()
     server.transfer_manager = MagicMock()
     server._send_session_message = AsyncMock()
     server.handle_agent_messages = AsyncMock()
@@ -692,6 +693,7 @@ async def test_handle_client_rejects_duplicate_agent_id():
             new=AsyncMock(return_value=hello),
         ),
         patch("server.core.server.SHARED_TOKEN", "secret"),
+        patch("server.core.server.logger") as logger,
     ):
         await server.handle_client(MagicMock(), writer)
 
@@ -705,6 +707,11 @@ async def test_handle_client_rejects_duplicate_agent_id():
     writer.close.assert_called_once()
     writer.wait_closed.assert_awaited_once()
 
+    # L'agent légitime est toujours connecté : le journal ne doit pas
+    # annoncer sa déconnexion.
+    messages = [call.args[0] for call in logger.info.call_args_list]
+    assert not any("disconnected" in message for message in messages)
+
 
 @pytest.mark.asyncio
 async def test_stop_cleans_up_all_active_sessions():
@@ -716,6 +723,7 @@ async def test_stop_cleans_up_all_active_sessions():
     server.sessions = MagicMock()
     server.transfer_manager = MagicMock()
     server.permission_manager = MagicMock()
+    server.remote_operations = MagicMock()
 
     writer_1 = MagicMock()
     writer_2 = MagicMock()

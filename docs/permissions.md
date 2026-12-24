@@ -2,10 +2,12 @@
 
 ## État actuel
 
-Le gestionnaire (`server/services/permission_manager.py`) est prêt et testé, mais
-aucune opération ne l'appelle encore. Les transferts restent contrôlés par
-`TransferAuthorization`. La première opération branchée sera la consultation
-réseau à la demande, avec le consentement local.
+| Opération | Contrôle |
+|---|---|
+| Consultation réseau (`network`) | Consentement local, puis `network.read` |
+| Transfert client vers serveur | `TransferAuthorization` (hors gestionnaire) |
+| Informations système | Envoyées à la connexion, sans demande |
+| Autres permissions | Déclarées, aucune opération ne les utilise encore |
 
 ## Règles
 
@@ -42,3 +44,33 @@ réseau à la demande, avec le consentement local.
 Sont journalisés : octroi, refus et motif, utilisation, consommation,
 remplacement, révocation et expiration. L'expiration est constatée au prochain
 appel du gestionnaire : son horodatage peut donc être postérieur à l'échéance.
+
+## Consentement local
+
+| Étape | Émetteur | Message | Contenu |
+|---|---|---|---|
+| 1 | Serveur | `CONSENT_REQUEST` | `request_id`, `permission`, `reason` |
+| 2 | Client | `CONSENT_RESPONSE` | `request_id`, `approved` |
+| 3 | Serveur | `NETWORK_INFO_REQUEST` | `request_id` |
+| 4 | Client | `NETWORK_INFO_RESULT` | `request_id`, `network_info` ou `error` |
+
+`CONSENT_REVOKED` (client, `permission`) signale un accord retiré.
+
+- L'utilisateur dispose de 60 s pour répondre. Le silence vaut refus.
+- Un accord autorise les lectures pendant 300 s. Chaque lecture est annoncée
+  sur la console du client.
+- Le client vérifie son propre accord avant et après la collecte : un serveur
+  qui sauterait le consentement n'obtient rien.
+- Le texte décrivant l'action est défini par le client. Seul le motif vient de
+  l'opérateur, et il est nettoyé avant affichage.
+- Une réponse n'est acceptée qu'une fois, dans la session de la demande.
+- La déconnexion efface demandes et accords des deux côtés.
+
+### Commandes de l'utilisateur local
+
+| Commande | Fonction |
+|---|---|
+| `accept <numéro>` | Accepter une demande |
+| `refuse <numéro>` | Refuser une demande |
+| `consents` | Afficher les demandes et les accords en cours |
+| `revoke <permission>` | Retirer un accord, par exemple `revoke network.read` |

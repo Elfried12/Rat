@@ -12,6 +12,7 @@ Commandes disponibles :
   sessions             Lister les agents connectés
   interact <agent_id>  Sélectionner une session
   info                 Afficher les informations de session
+  network [motif]      Consulter le réseau, avec l'accord de l'utilisateur
   back                 Revenir au menu principal
 
   requests             Afficher les demandes de transfert
@@ -166,7 +167,11 @@ def show_agent_info(session):
     print(f"Total disk        : {info.get('disk_total_gb', 'Unknown')} GB")
     print(f"Free disk         : {info.get('disk_free_gb', 'Unknown')} GB")
 
-    show_network_info(session.network_info)
+    if session.network_info_at:
+        print(f"\nRéseau consulté le : {session.network_info_at}")
+        show_network_info(session.network_info)
+    else:
+        print("\n[*] Réseau non consulté. Utilisez la commande 'network'.")
 
     print("\n---------- CONNECTION ----------")
     print(f"IP Address        : {session.address}")

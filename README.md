@@ -18,6 +18,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Collecte d'informations système à la connexion.
 - Consultation du réseau à la demande, après accord de l'utilisateur local.
 - Diagnostics prédéfinis avec accord local (voir `docs/diagnostics.md`).
+- Recherche de fichiers dans des dossiers autorisés (voir `docs/search.md`).
 - Transfert de fichiers dans les deux sens, avec demande et validation explicites (voir `docs/transfers.md`).
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.
@@ -143,6 +144,7 @@ Le serveur et le client utilisent notamment les variables suivantes :
 | PRAS_AGENT_ID | Identifiant du client |
 | PRAS_SHARED_TOKEN | Secret partagé d'authentification |
 | PRAS_DIAGNOSTIC_DESTINATIONS | Destinations de diagnostic supplémentaires, côté client, séparées par des virgules |
+| PRAS_SEARCH_DIRECTORIES | Dossiers de recherche supplémentaires, côté client, séparés par `;` sous Windows |
 
 Le secret partagé doit être configuré de manière sécurisée et ne doit jamais être publié dans le dépôt.
 

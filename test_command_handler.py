@@ -236,3 +236,15 @@ async def test_invalid_diagnostic_is_not_sent(server, capsys, command, expected)
 
     assert expected in capsys.readouterr().out
     server.remote_operations.start_diagnostic.assert_not_called()
+
+
+@pytest.mark.parametrize("command", ["search", "search rapport", "search nom=*"])
+async def test_invalid_search_is_not_sent(server, command, capsys):
+    server.remote_operations = MagicMock()
+    handler = CommandHandler(server)
+
+    await handler.execute(f"interact {AGENT_ID}")
+    await handler.execute(command)
+
+    assert "[!]" in capsys.readouterr().out
+    server.remote_operations.start_search.assert_not_called()

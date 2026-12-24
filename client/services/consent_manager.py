@@ -22,6 +22,7 @@ PERMISSION_DESCRIPTIONS = {
 
 
 FILE_RECEPTION = "transfer.server_to_client"
+FILE_SEARCH = "files.search"
 
 
 @dataclass(frozen=True)
@@ -39,10 +40,13 @@ class ConsentRequest:
 
 
 class LocalConsentManager:
-    def __init__(self, clock=time.monotonic, diagnostics=None, receiver=None):
+    def __init__(
+        self, clock=time.monotonic, diagnostics=None, receiver=None, searcher=None
+    ):
         self._clock = clock
         self._diagnostics = diagnostics
         self._receiver = receiver
+        self._searcher = searcher
         # Les numéros ne sont jamais réutilisés : un numéro resté à l'écran
         # ne peut pas désigner une demande plus récente.
         self._last_number = 0
@@ -59,6 +63,14 @@ class LocalConsentManager:
                 "permission": permission,
                 "operation_id": None,
                 "description": PERMISSION_DESCRIPTIONS[permission],
+            }
+
+        if self._searcher is not None and permission == FILE_SEARCH:
+            criteria = self._searcher.check(message.get("parameters"))
+            return {
+                "permission": permission,
+                "operation_id": None,
+                "description": self._searcher.describe(criteria),
             }
 
         if self._receiver is not None and permission == FILE_RECEPTION:

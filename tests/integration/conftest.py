@@ -68,6 +68,8 @@ def wait_until():
 
 @pytest.fixture
 async def lab(tmp_path, monkeypatch):
+    searchable = tmp_path / "documents"
+    searchable.mkdir()
     certificate_file, key_file = write_certificate(tmp_path)
 
     for name, value in {
@@ -78,6 +80,7 @@ async def lab(tmp_path, monkeypatch):
         "server.core.server.PORT": 0,
         "server.core.server.OUTGOING_ROOT": tmp_path / "outgoing",
         "client.core.client.RECEIVED_ROOT": tmp_path / "received",
+        "client.core.client.SEARCH_DIRECTORIES": [searchable],
         "client.core.client.SHARED_TOKEN": "jeton-de-test",
         "client.core.client.get_network_info": lambda: NETWORK_INFO,
         "client.core.connection.CERTIFICATE_FILE": certificate_file,

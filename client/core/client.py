@@ -9,6 +9,7 @@ from client.config.settings import (
     MAX_TRANSFER_SIZE,
     RECEIVED_ROOT,
     RECONNECT_DELAY,
+    SEARCH_DIRECTORIES,
     SHARED_TOKEN,
     TRANSFER_CHUNK_SIZE,
 )
@@ -19,11 +20,13 @@ from client.modules.diagnostics import (
 )
 from client.modules.file_manager import ClientFileManager
 from client.modules.file_receiver import FileReceiver, ReceptionError
+from client.modules.file_search import FileSearcher
 from client.modules.network_info import get_network_info
 from client.modules.system_info import get_system_info
 from client.services.consent_manager import LocalConsentManager
 from client.services.logger import logger
 from shared.diagnostics import describe_operation
+from shared.file_search import describe_criteria
 from shared.protocol import (
     CONSENT_REQUEST_TIMEOUT,
     ERROR_CONSENT_MISSING,
@@ -40,6 +43,8 @@ from shared.protocol import (
     MESSAGE_FILE_PUSH_CANCEL,
     MESSAGE_FILE_PUSH_COMPLETE,
     MESSAGE_FILE_PUSH_DATA,
+    MESSAGE_FILE_SEARCH_REQUEST,
+    MESSAGE_FILE_SEARCH_RESULT,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
@@ -67,6 +72,7 @@ CONTROL_MESSAGES = {
     MESSAGE_FILE_PUSH_CANCEL,
     MESSAGE_FILE_PUSH_COMPLETE,
     MESSAGE_FILE_PUSH_DATA,
+    MESSAGE_FILE_SEARCH_REQUEST,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
@@ -104,9 +110,11 @@ class PRASClient:
         self.file_manager = ClientFileManager()
         self.diagnostics = DiagnosticRunner(DIAGNOSTIC_DESTINATIONS)
         self.receiver = FileReceiver(RECEIVED_ROOT, MAX_TRANSFER_SIZE)
+        self.searcher = FileSearcher(SEARCH_DIRECTORIES)
         self.consents = LocalConsentManager(
             diagnostics=self.diagnostics,
             receiver=self.receiver,
+            searcher=self.searcher,
         )
 
         self.outgoing_file = None
@@ -318,6 +326,9 @@ class PRASClient:
 
         elif message_type == MESSAGE_DIAGNOSTIC_REQUEST:
             await self._handle_diagnostic_request(message)
+
+        elif message_type == MESSAGE_FILE_SEARCH_REQUEST:
+            await self._handle_file_search_request(message)
 
         elif message_type in {MESSAGE_FILE_PUSH_DATA, MESSAGE_FILE_PUSH_COMPLETE}:
             await self._handle_file_push(message)
@@ -607,6 +618,36 @@ class PRASClient:
             "network.read",
             None,
             "Consultation de la configuration réseau.",
+            collect,
+        )
+
+    async def _handle_file_search_request(self, message):
+        try:
+            criteria = self.searcher.check(message.get("criteria"))
+        except ValueError as error:
+            logger.warning("File search rejected: %s", error)
+            await self._send(
+                {
+                    "type": MESSAGE_FILE_SEARCH_RESULT,
+                    "request_id": message.get("request_id"),
+                    "error": ERROR_REQUEST_REJECTED,
+                }
+            )
+            return
+
+        async def collect():
+            results, incomplete = await asyncio.to_thread(
+                self.searcher.search, criteria
+            )
+            print(f"[OPÉRATEUR] Recherche terminée : {len(results)} résultat(s).")
+            return {"results": results, "incomplete": incomplete}
+
+        await self._run_with_consent(
+            message,
+            MESSAGE_FILE_SEARCH_RESULT,
+            "files.search",
+            None,
+            f"Recherche de fichiers : {describe_criteria(criteria)}",
             collect,
         )
 

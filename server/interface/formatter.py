@@ -15,6 +15,8 @@ Commandes disponibles :
   network [motif]      Consulter le réseau, avec l'accord de l'utilisateur
   diagnostics          Lister les diagnostics disponibles
   run <diag.> [param.] Lancer un diagnostic, avec l'accord de l'utilisateur
+  search <critères>    Chercher des fichiers, avec l'accord de l'utilisateur
+                       ex. search nom=rapport ext=pdf max=5mo
   files                Lister les fichiers du dossier d'envoi
   push <fichier>       Envoyer un fichier, avec l'accord de l'utilisateur
   cancel               Annuler l'envoi en cours
@@ -51,6 +53,18 @@ def show_sessions(sessions):
         print(f"    Last seen: {session.last_seen}")
 
     print("\n======================================")
+
+
+def show_search_results(results, incomplete):
+    if not results:
+        print("[*] Aucun fichier trouvé.")
+
+    for result in results:
+        size = format_bytes(result["size"])
+        print(f"  {result['modified']}  {size:>12}  {result['path']}")
+
+    if incomplete:
+        print("[!] Recherche incomplète : limite atteinte. Précisez les critères.")
 
 
 def show_outgoing_files(root, files):

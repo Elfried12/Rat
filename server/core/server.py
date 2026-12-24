@@ -22,7 +22,7 @@ from server.config.settings import (
     SHARED_TOKEN,
 )
 from server.core.connection_manager import ConnectionManager
-from server.interface.formatter import show_network_info
+from server.interface.formatter import show_network_info, show_search_results
 from server.services.audit_logger import logger
 from server.services.outgoing_files import OutgoingFileManager
 from server.services.permission_manager import PermissionManager
@@ -35,6 +35,7 @@ from shared.protocol import (
     MESSAGE_CONSENT_REVOKED,
     MESSAGE_DIAGNOSTIC_RESULT,
     MESSAGE_FILE_PUSH_ACK,
+    MESSAGE_FILE_SEARCH_RESULT,
     MESSAGE_GOODBYE,
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
@@ -84,6 +85,7 @@ class PRASServer:
             send=self._send_session_message,
             validate_network_info=self.validate_network_info,
             display_network_info=show_network_info,
+            display_search_results=show_search_results,
             outgoing_files=self.outgoing_files,
         )
 
@@ -581,6 +583,7 @@ class PRASServer:
                     MESSAGE_CONSENT_RESPONSE,
                     MESSAGE_DIAGNOSTIC_RESULT,
                     MESSAGE_FILE_PUSH_ACK,
+                    MESSAGE_FILE_SEARCH_RESULT,
                     MESSAGE_NETWORK_INFO_RESULT,
                 }:
                     self.remote_operations.handle_reply(session, message)

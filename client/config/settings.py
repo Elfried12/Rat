@@ -45,3 +45,16 @@ MAX_TRANSFER_SIZE = 10 * 1024 * 1024
 TRANSFER_CHUNK_SIZE = 64 * 1024
 
 CLIENT_TRANSFER_ROOT.mkdir(parents=True, exist_ok=True)
+RECEIVED_ROOT.mkdir(parents=True, exist_ok=True)
+
+# Dossiers où l'opérateur peut chercher des fichiers, avec accord local.
+# Liste fixée ici, côté client. Séparateur : ";" sous Windows, ":" ailleurs.
+SEARCH_DIRECTORIES = [
+    CLIENT_TRANSFER_ROOT,
+    RECEIVED_ROOT,
+    *(
+        directory.strip()
+        for directory in os.getenv("PRAS_SEARCH_DIRECTORIES", "").split(os.pathsep)
+        if directory.strip()
+    ),
+]

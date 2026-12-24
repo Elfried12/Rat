@@ -1,6 +1,7 @@
 import asyncio
 
 from shared.diagnostics import DIAGNOSTICS, get_diagnostic, parse_arguments
+from shared.file_search import parse_search
 
 
 class CommandHandler:
@@ -51,6 +52,9 @@ class CommandHandler:
 
         elif action == "run":
             self._run_diagnostic(arguments)
+
+        elif action == "search":
+            self._search_files(command.strip()[len(action) :])
 
         elif action == "files":
             from server.interface.formatter import show_outgoing_files
@@ -164,6 +168,23 @@ class CommandHandler:
         if not self.server.remote_operations.start_diagnostic(
             session, diagnostic, parameters
         ):
+            print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _search_files(self, text):
+        """Cherche des fichiers dans les dossiers autorisés par le poste."""
+
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        try:
+            criteria = parse_search(text)
+        except ValueError as error:
+            print(f"[!] {error}")
+            return
+
+        if not self.server.remote_operations.start_search(session, criteria):
             print("[!] Une opération est déjà en cours pour cet agent.")
 
     def _push_file(self, filename):

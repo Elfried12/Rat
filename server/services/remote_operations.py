@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from server.services.audit_logger import logger
 from server.services.pending_replies import PendingReplies
 from shared.diagnostics import MAX_DIAGNOSTIC_OUTPUT, describe_operation
+from shared.file_search import MAX_SEARCH_RESULTS, describe_criteria
 from shared.protocol import (
     CONSENT_REQUEST_TIMEOUT,
     ERROR_CONSENT_MISSING,
@@ -25,6 +26,8 @@ from shared.protocol import (
     MESSAGE_FILE_PUSH_CANCEL,
     MESSAGE_FILE_PUSH_COMPLETE,
     MESSAGE_FILE_PUSH_DATA,
+    MESSAGE_FILE_SEARCH_REQUEST,
+    MESSAGE_FILE_SEARCH_RESULT,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
     PERMISSION_DURATION,
@@ -32,6 +35,7 @@ from shared.protocol import (
 from shared.validators import sanitize_output, sanitize_text
 
 NETWORK_READ = "network.read"
+FILE_SEARCH = "files.search"
 FILE_PUSH = "transfer.server_to_client"
 PUSH_TASK_NAME = "pras-file-push"
 
@@ -42,6 +46,7 @@ NETWORK_INFO_TIMEOUT = 30
 DIAGNOSTIC_REPLY_MARGIN = 5
 # Délai d'acquittement de chaque bloc.
 FILE_PUSH_TIMEOUT = 30
+FILE_SEARCH_TIMEOUT = 30
 
 ERROR_MESSAGES = {
     ERROR_DESTINATION_NOT_ALLOWED: "destination non autorisée sur ce poste",
@@ -70,6 +75,7 @@ class RemoteOperations:
         send,
         validate_network_info,
         display_network_info,
+        display_search_results=None,
         outgoing_files=None,
         notify=print,
     ):
@@ -78,6 +84,7 @@ class RemoteOperations:
         self._send = send
         self._validate_network_info = validate_network_info
         self._display_network_info = display_network_info
+        self._display_search_results = display_search_results
         self._outgoing_files = outgoing_files
         self._notify = notify
 
@@ -89,6 +96,9 @@ class RemoteOperations:
 
     def start_diagnostic(self, session, diagnostic, parameters):
         return self._start(session, self.run_diagnostic, diagnostic, parameters)
+
+    def start_search(self, session, criteria):
+        return self._start(session, self.search_files, criteria)
 
     def start_push(self, session, filename):
         return self._start(session, self.push_file, filename, name=PUSH_TASK_NAME)
@@ -197,6 +207,61 @@ class RemoteOperations:
             f"{sanitize_output(reply.get('output'), MAX_DIAGNOSTIC_OUTPUT)}"
         )
         return True
+
+    async def search_files(self, session, criteria):
+        """Cherche des fichiers sur le poste ; ne reçoit que leurs références."""
+
+        label = f"recherche ({describe_criteria(criteria)})"
+
+        reply = await self._execute(
+            session,
+            label=label,
+            permission=FILE_SEARCH,
+            operation_id=None,
+            consent_details={"reason": "", "parameters": criteria},
+            request={"type": MESSAGE_FILE_SEARCH_REQUEST, "criteria": criteria},
+            reply_type=MESSAGE_FILE_SEARCH_RESULT,
+            timeout=FILE_SEARCH_TIMEOUT,
+        )
+
+        if reply is None:
+            return False
+
+        results = self._validate_search_results(reply.get("results"))
+
+        if results is None:
+            self._report_failure(session, label, reply)
+            return False
+
+        self._log_completed(session, label, success=True)
+        self._notify(f"\n[+] {session.agent_id} - {label} : {len(results)} résultat(s)")
+        self._display_search_results(results, reply.get("incomplete") is True)
+        return True
+
+    @staticmethod
+    def _validate_search_results(results):
+        """Retourne des résultats affichables, ou None si la réponse est invalide."""
+
+        if not isinstance(results, list) or len(results) > MAX_SEARCH_RESULTS:
+            return None
+
+        validated = []
+
+        for result in results:
+            size = result.get("size") if isinstance(result, dict) else None
+
+            if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+                return None
+
+            validated.append(
+                {
+                    "path": sanitize_text(result.get("path"), max_length=300),
+                    "size": size,
+                    "modified": sanitize_text(result.get("modified"), max_length=16),
+                }
+            )
+
+        return validated
 
     async def push_file(self, session, filename):
         """Propose un fichier à l'utilisateur, puis l'envoie s'il accepte."""

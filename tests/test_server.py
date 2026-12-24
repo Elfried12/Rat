@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from server.core.server import PRASServer
+from server.services.transfer_authorization import TransferAuthorization
 
 
 def test_validate_system_info_accepts_valid_data():
@@ -496,7 +497,7 @@ def create_server_for_handle_client_test():
     server.sessions = MagicMock()
     server.sessions.get_session.return_value = None
     server.sessions.add_session.return_value = True
-
+    server.permission_manager = MagicMock()
     server.transfer_manager = MagicMock()
     server._send_session_message = AsyncMock()
     server.handle_agent_messages = AsyncMock()
@@ -605,6 +606,13 @@ async def test_handle_client_accepts_valid_agent():
     server.handle_agent_messages.assert_awaited_once()
 
     server.transfer_manager.abort_session.assert_called_once()
+    server.permission_manager.revoke_session.assert_called_once()
+    revocation_args = server.permission_manager.revoke_session.call_args.args
+
+    assert revocation_args[0] == "AGENT_001"
+    assert (
+        revocation_args[1] == server.sessions.add_session.call_args.args[1].session_id
+    )
     server.sessions.remove_session.assert_called_once_with("AGENT_001")
 
     writer.close.assert_called_once()
@@ -696,3 +704,180 @@ async def test_handle_client_rejects_duplicate_agent_id():
 
     writer.close.assert_called_once()
     writer.wait_closed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_stop_cleans_up_all_active_sessions():
+    server = PRASServer.__new__(PRASServer)
+
+    server.server = MagicMock()
+    server.server.wait_closed = AsyncMock()
+
+    server.sessions = MagicMock()
+    server.transfer_manager = MagicMock()
+    server.permission_manager = MagicMock()
+
+    writer_1 = MagicMock()
+    writer_2 = MagicMock()
+
+    session_1 = SimpleNamespace(
+        agent_id="AGENT_001",
+        session_id="SESSION_001",
+        writer=writer_1,
+    )
+
+    session_2 = SimpleNamespace(
+        agent_id="AGENT_002",
+        session_id="SESSION_002",
+        writer=writer_2,
+    )
+
+    server.sessions.list_sessions.return_value = {
+        "AGENT_001": session_1,
+        "AGENT_002": session_2,
+    }
+
+    await server.stop()
+
+    # Fermeture du serveur.
+    server.server.close.assert_called_once()
+    server.server.wait_closed.assert_awaited_once()
+
+    # Arrêt global des transferts.
+    server.transfer_manager.abort_all.assert_called_once()
+
+    # Fermeture des connexions.
+    writer_1.close.assert_called_once()
+    writer_2.close.assert_called_once()
+
+    # Interruption des transferts par session.
+    assert server.transfer_manager.abort_session.call_count == 2
+
+    aborted_sessions = {
+        args[0] for args, _ in server.transfer_manager.abort_session.call_args_list
+    }
+
+    assert aborted_sessions == {"SESSION_001", "SESSION_002"}
+
+    # Révocation des permissions par session.
+    assert server.permission_manager.revoke_session.call_count == 2
+
+    revoked_sessions = {
+        args for args, _ in server.permission_manager.revoke_session.call_args_list
+    }
+
+    assert revoked_sessions == {
+        ("AGENT_001", "SESSION_001"),
+        ("AGENT_002", "SESSION_002"),
+    }
+
+    # Suppression des sessions.
+    assert server.sessions.remove_session.call_count == 2
+
+    removed_agents = {
+        args[0] for args, _ in server.sessions.remove_session.call_args_list
+    }
+
+    assert removed_agents == {"AGENT_001", "AGENT_002"}
+
+
+def create_transfer_confirmation_context():
+    server = PRASServer.__new__(PRASServer)
+
+    server.transfer_authorization = TransferAuthorization()
+    server.transfer_manager = MagicMock()
+    server._send_session_message = AsyncMock()
+    server._send_transfer_result = AsyncMock()
+
+    session = SimpleNamespace(
+        agent_id="AGENT_001",
+        session_id="SESSION_001",
+    )
+
+    request = server.transfer_authorization.create_request(
+        agent_id="AGENT_001",
+        session_id="SESSION_001",
+        filename="document.txt",
+        expected_size=12,
+        expected_sha256="a" * 64,
+    )
+
+    server.transfer_authorization.approve(
+        request.request_id,
+        operator_confirmed=True,
+    )
+
+    message = {
+        "request_id": request.request_id,
+        "filename": "document.txt",
+        "size": 12,
+        "sha256": "a" * 64,
+    }
+
+    return server, session, request, message
+
+
+@pytest.mark.asyncio
+async def test_transfer_confirmation_accepts_valid_request():
+    server, session, request, message = create_transfer_confirmation_context()
+
+    server.transfer_manager.start_upload.return_value = "TRANSFER_001"
+
+    await server._handle_transfer_confirmation(session, message)
+
+    assert request.status == "Consumed"
+
+    server.transfer_manager.start_upload.assert_called_once_with(request)
+
+    server._send_session_message.assert_awaited_once()
+
+    server._send_transfer_result.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_transfer_confirmation_rejects_wrong_agent():
+    server, session, request, message = create_transfer_confirmation_context()
+
+    session.agent_id = "AGENT_002"
+
+    await server._handle_transfer_confirmation(session, message)
+
+    assert request.status == "Approved"
+
+    server.transfer_manager.start_upload.assert_not_called()
+
+    server._send_transfer_result.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_transfer_confirmation_rejects_wrong_session():
+    server, session, request, message = create_transfer_confirmation_context()
+
+    session.session_id = "SESSION_002"
+
+    await server._handle_transfer_confirmation(session, message)
+
+    assert request.status == "Approved"
+
+    server.transfer_manager.start_upload.assert_not_called()
+
+    server._send_transfer_result.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_transfer_confirmation_marks_request_failed_on_start_error():
+    server, session, request, message = create_transfer_confirmation_context()
+
+    server.transfer_manager.start_upload.side_effect = RuntimeError(
+        "Transfer initialization failed."
+    )
+
+    await server._handle_transfer_confirmation(session, message)
+
+    assert request.status == "Failed"
+
+    server.transfer_manager.start_upload.assert_called_once_with(request)
+
+    server._send_transfer_result.assert_awaited_once()
+
+    server._send_session_message.assert_not_awaited()

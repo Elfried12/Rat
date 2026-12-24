@@ -21,6 +21,7 @@ from server.config.settings import (
 )
 from server.core.connection_manager import ConnectionManager
 from server.services.audit_logger import logger
+from server.services.permission_manager import PermissionManager
 from server.services.transfer_authorization import TransferAuthorization
 from server.services.transfer_manager import TransferManager
 from shared.protocol import (
@@ -61,7 +62,7 @@ class AgentSession:
 class PRASServer:
     def __init__(self):
         self.sessions = ConnectionManager(MAX_AGENTS)
-
+        self.permission_manager = PermissionManager()
         self.transfer_authorization = TransferAuthorization()
         self.transfer_manager = TransferManager()
 
@@ -458,6 +459,11 @@ class PRASServer:
         finally:
             if session is not None:
                 self.transfer_manager.abort_session(session.session_id)
+
+                self.permission_manager.revoke_session(
+                    session.agent_id,
+                    session.session_id,
+                )
 
             if registered:
                 self.sessions.remove_session(agent_id)
@@ -908,7 +914,14 @@ class PRASServer:
 
         for agent_id, session in list(self.sessions.list_sessions().items()):
             session.writer.close()
+
             self.transfer_manager.abort_session(session.session_id)
+
+            self.permission_manager.revoke_session(
+                session.agent_id,
+                session.session_id,
+            )
+
             self.sessions.remove_session(agent_id)
 
         logger.info("PRAS server stopped.")

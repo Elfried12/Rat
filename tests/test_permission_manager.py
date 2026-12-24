@@ -1,6 +1,12 @@
+import time
+from unittest.mock import patch
+
 import pytest
 
-from server.services.permission_manager import PermissionManager
+from server.services.permission_manager import (
+    SINGLE_USE_PERMISSIONS,
+    PermissionManager,
+)
 
 
 @pytest.fixture
@@ -226,3 +232,122 @@ def test_revoke_session_preserves_other_sessions(manager):
 
 def test_revoke_session_without_permissions(manager):
     assert manager.revoke_session("AGENT_001", "SESSION_001") == 0
+
+
+def test_duration_ignores_system_clock_changes():
+    """Reculer l'horloge système ne doit pas prolonger un octroi."""
+
+    assert PermissionManager()._clock is time.monotonic
+
+
+def test_each_grant_has_a_unique_id(manager):
+    first = grant_permission(manager, permission="system.read")
+    second = grant_permission(manager, permission="network.read")
+
+    assert first.grant_id
+    assert first.grant_id != second.grant_id
+
+
+def test_renewed_grant_replaces_previous_one(manager):
+    """Révoquer l'octroi visible ne doit pas en laisser un ancien actif."""
+
+    old = grant_permission(manager)
+    new = grant_permission(manager)
+
+    assert manager.list_active() == [new]
+    assert manager.revoke_grant(old.grant_id) is None
+    assert manager.revoke_grant(new.grant_id) is new
+    assert manager.authorize("AGENT_001", "SESSION_001", "system.read") is False
+
+
+def test_reusable_permission_stays_valid_until_expiration(manager, clock):
+    grant_permission(manager, duration_seconds=10)
+
+    assert manager.authorize("AGENT_001", "SESSION_001", "system.read") is True
+    assert manager.authorize("AGENT_001", "SESSION_001", "system.read") is True
+
+    clock[0] += 10
+
+    assert manager.authorize("AGENT_001", "SESSION_001", "system.read") is False
+
+
+@pytest.mark.parametrize("permission", sorted(SINGLE_USE_PERMISSIONS))
+def test_sensitive_permission_is_consumed_by_first_use(manager, permission):
+    grant_permission(manager, permission=permission, operation_id="OP_1")
+    operation = ("AGENT_001", "SESSION_001", permission, "OP_1")
+
+    # Consulter l'état ne consomme rien.
+    assert manager.check(*operation) is True
+
+    assert manager.authorize(*operation) is True
+    assert manager.authorize(*operation) is False
+    assert manager.list_active() == []
+
+
+def test_sensitive_permission_requires_an_operation(manager):
+    with pytest.raises(ValueError):
+        grant_permission(manager, permission="screen.capture")
+
+    assert manager.list_active() == []
+
+
+@pytest.mark.parametrize("operation_id", [None, "OP_2"])
+def test_grant_is_bound_to_its_operation(manager, operation_id):
+    grant_permission(manager, permission="screen.capture", operation_id="OP_1")
+
+    assert (
+        manager.authorize("AGENT_001", "SESSION_001", "screen.capture", operation_id)
+        is False
+    )
+    assert (
+        manager.authorize("AGENT_001", "SESSION_001", "screen.capture", "OP_1") is True
+    )
+
+
+@pytest.mark.parametrize("operation_id", ["", 42, "a" * 65, "OP\x1b[2K"])
+def test_invalid_operation_id_is_rejected(manager, operation_id):
+    with pytest.raises(ValueError):
+        grant_permission(
+            manager, permission="screen.capture", operation_id=operation_id
+        )
+
+
+def test_unknown_permission_is_denied_and_logged(manager):
+    with patch("server.services.permission_manager.logger") as logger:
+        assert (
+            manager.authorize("AGENT_001", "SESSION_001", "shell\x1b.execute") is False
+        )
+
+    logger.warning.assert_called_once()
+    assert all(argument.isprintable() for argument in logger.warning.call_args.args[1:])
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        {"operator_confirmed": False},
+        {"client_confirmed": False},
+        {"permission": "arbitrary.command"},
+    ],
+)
+def test_refused_grant_is_logged(manager, refused):
+    with patch("server.services.permission_manager.logger") as logger:
+        with pytest.raises(PermissionError):
+            grant_permission(manager, **refused)
+
+    logger.warning.assert_called_once()
+
+
+def test_list_active_excludes_expired_grants(manager, clock):
+    grant_permission(manager, permission="system.read", duration_seconds=10)
+    kept = grant_permission(manager, permission="network.read", duration_seconds=60)
+
+    clock[0] += 15
+
+    assert manager.list_active() == [kept]
+    assert manager.remaining_seconds(kept) == 45
+
+
+@pytest.mark.parametrize("grant_id", ["inconnu", None, 42])
+def test_revoke_unknown_grant_id(manager, grant_id):
+    assert manager.revoke_grant(grant_id) is None

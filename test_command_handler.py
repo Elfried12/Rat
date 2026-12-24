@@ -8,6 +8,7 @@ import pytest
 
 from server.core.connection_manager import ConnectionManager
 from server.interface.command_handler import CommandHandler
+from server.services.permission_manager import PermissionManager
 from server.services.transfer_authorization import TransferAuthorization
 
 AGENT_ID = "AGENT_001"
@@ -22,6 +23,7 @@ def server():
     return SimpleNamespace(
         sessions=sessions,
         transfer_authorization=TransferAuthorization(),
+        permission_manager=PermissionManager(),
         schedule_transfer_decision=MagicMock(return_value=True),
     )
 
@@ -140,3 +142,47 @@ async def test_request_cancelled_during_prompt_is_not_approved(server, request_)
 
     assert request_.status == "Cancelled"
     server.schedule_transfer_decision.assert_not_called()
+
+
+@pytest.fixture
+def grant(server):
+    return server.permission_manager.grant(
+        AGENT_ID,
+        SESSION_ID,
+        "network.read",
+        operator_confirmed=True,
+        client_confirmed=True,
+    )
+
+
+async def test_permissions_lists_active_grants(server, grant, capsys):
+    await CommandHandler(server).execute("permissions")
+
+    output = capsys.readouterr().out
+
+    assert grant.grant_id in output
+    assert AGENT_ID in output
+    assert "network.read" in output
+
+
+async def test_permissions_without_active_grant(server, capsys):
+    await CommandHandler(server).execute("permissions")
+
+    assert "Aucune permission active" in capsys.readouterr().out
+
+
+async def test_revoke_removes_grant(server, grant):
+    await CommandHandler(server).execute(f"revoke {grant.grant_id}")
+
+    assert server.permission_manager.list_active() == []
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [("revoke", "Usage"), ("revoke inconnu", "inconnue ou expirée")],
+)
+async def test_invalid_revoke_keeps_grants(server, grant, capsys, command, expected):
+    await CommandHandler(server).execute(command)
+
+    assert expected in capsys.readouterr().out
+    assert server.permission_manager.list_active() == [grant]

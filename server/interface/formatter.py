@@ -18,6 +18,9 @@ Commandes disponibles :
   approve <request_id> Approuver une demande
   deny <request_id>    Refuser une demande
 
+  permissions          Afficher les permissions actives
+  revoke <permission_id> Révoquer une permission
+
   exit                 Arrêter le serveur
 """)
 
@@ -42,6 +45,28 @@ def show_sessions(sessions):
         print(f"    Last seen: {session.last_seen}")
 
     print("\n======================================")
+
+
+def show_permissions(permissions):
+    """Affiche des couples (octroi, durée restante en secondes)."""
+
+    print("\n========== ACTIVE PERMISSIONS ==========")
+
+    if not permissions:
+        print("[*] Aucune permission active.")
+
+    for grant, remaining in permissions:
+        usage = "unique" if grant.single_use else "réutilisable"
+
+        print(f"\nPermission ID : {grant.grant_id}")
+        print(f"Agent         : {grant.agent_id}")
+        print(f"Session       : {grant.session_id}")
+        print(f"Permission    : {grant.permission}")
+        print(f"Opération     : {grant.operation_id or '-'}")
+        print(f"Usage         : {usage}")
+        print(f"Expire dans   : {remaining:.0f} s")
+
+    print("\n========================================")
 
 
 def format_bytes(value):

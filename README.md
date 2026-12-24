@@ -241,6 +241,7 @@ Le projet repose sur plusieurs mécanismes de sécurité :
 - Validation des messages reçus.
 - Refus des noms de fichiers trompeurs et neutralisation des caractères de contrôle envoyés par les agents.
 - Gestion des sessions.
+- Permissions temporaires liées à une session (voir `docs/permissions.md`).
 - Autorisation explicite des transferts.
 - Vérification de l'intégrité des fichiers.
 - Limitation de la taille des transferts.

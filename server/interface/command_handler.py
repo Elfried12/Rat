@@ -48,6 +48,12 @@ class CommandHandler:
         elif action == "deny":
             await self._deny_transfer(arguments)
 
+        elif action == "permissions":
+            self._show_permissions()
+
+        elif action == "revoke":
+            self._revoke_permission(arguments)
+
         elif action == "back":
             self.selected_agent = None
             print("[*] Returned to main console.")
@@ -91,6 +97,33 @@ class CommandHandler:
         from server.interface.formatter import show_agent_info
 
         show_agent_info(session)
+
+    def _show_permissions(self):
+        from server.interface.formatter import show_permissions
+
+        manager = self.server.permission_manager
+
+        show_permissions(
+            [
+                (grant, manager.remaining_seconds(grant))
+                for grant in manager.list_active()
+            ]
+        )
+
+    def _revoke_permission(self, arguments):
+        """Révoque immédiatement : retirer un accès ne demande pas confirmation."""
+
+        if len(arguments) != 1:
+            print("[!] Usage: revoke <permission_id>")
+            return
+
+        grant = self.server.permission_manager.revoke_grant(arguments[0])
+
+        if grant is None:
+            print("[!] Permission inconnue ou expirée.")
+            return
+
+        print(f"[+] Permission révoquée : {grant.permission} ({grant.agent_id})")
 
     def _show_transfer_requests(self):
         requests = self.server.transfer_authorization.requests

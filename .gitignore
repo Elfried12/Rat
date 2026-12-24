@@ -13,6 +13,8 @@ __pycache__/
 
 # Tests et couverture
 .pytest_cache/
+.pytest-tmp/
+.pytest-temp-run/
 .coverage
 .coverage.*
 htmlcov/

@@ -202,6 +202,10 @@ docker compose up --build -d
 
 Le serveur et l'interface web démarrent en conteneur. Voir `docs/docker.md`.
 
+### Démonstration
+
+Une vidéo du fonctionnement est fournie : [`docs/demo/pras-demo.mp4`](docs/demo/pras-demo.mp4).
+
 ## 9. Fonctionnement des transferts de fichiers
 
 Les transferts suivent un processus contrôlé :

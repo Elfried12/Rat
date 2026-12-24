@@ -36,6 +36,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 | TLS / cryptography | Sécurisation des communications |
 | psutil | Informations système et réseau |
 | aiohttp | Interface web de l'opérateur |
+| Docker | Déploiement en conteneur |
 | Pillow | Capture d'écran et images |
 | OpenCV | Photo par webcam |
 | Poetry | Gestion des dépendances |
@@ -191,6 +192,15 @@ poetry run python -m server.main
 ```
 
 Puis ouvrir `http://127.0.0.1:8080`. Voir `docs/web.md`.
+
+### Déploiement avec Docker
+
+```bash
+cp .env.example .env   # puis renseignez les secrets
+docker compose up --build -d
+```
+
+Le serveur et l'interface web démarrent en conteneur. Voir `docs/docker.md`.
 
 ## 9. Fonctionnement des transferts de fichiers
 

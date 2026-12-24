@@ -1,0 +1,28 @@
+.git/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest-tmp/
+.pytest-temp-run/
+.ruff_cache/
+.coverage
+
+# Secrets et données locales : jamais dans l'image.
+.env
+certificates/*.crt
+certificates/*.key
+*.log
+server/logs/
+client/logs/
+storage/transfers/
+storage/client_transfers/
+storage/client_received/
+storage/outgoing/
+storage/captures/
+storage/audits/
+
+# Tests : image d'exécution uniquement.
+tests/
+test_*.py

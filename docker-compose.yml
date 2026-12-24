@@ -1,0 +1,50 @@
+name: pras
+
+services:
+  server:
+    build: .
+    image: pras:latest
+    environment:
+      PRAS_SHARED_TOKEN: ${PRAS_SHARED_TOKEN:?Définissez PRAS_SHARED_TOKEN dans .env}
+      PRAS_WEB_TOKEN: ${PRAS_WEB_TOKEN:?Définissez PRAS_WEB_TOKEN dans .env}
+      PRAS_HOST: 0.0.0.0
+      PRAS_PORT: "8888"
+      PRAS_WEB_HOST: 0.0.0.0
+      PRAS_WEB_PORT: "8765"
+    ports:
+      # Publiés seulement sur l'hôte local. Pour un accès distant, activez TLS
+      # (PRAS_WEB_TLS=1) avant d'exposer plus largement.
+      - "127.0.0.1:8765:8765"
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - certificates:/app/certificates
+      - storage:/app/storage
+      - logs:/app/server/logs
+    stop_signal: SIGTERM
+    stop_grace_period: 10s
+    restart: unless-stopped
+
+  # Client de démonstration (profil "demo"). Sous Linux, il ne couvre que les
+  # transferts, la recherche et le diagnostic disque ; pas la capture d'écran,
+  # la webcam ni les contrôles d'audit propres à Windows.
+  client:
+    build: .
+    image: pras:latest
+    profiles: ["demo"]
+    command: ["python", "-m", "client.main"]
+    environment:
+      PRAS_SHARED_TOKEN: ${PRAS_SHARED_TOKEN:?Définissez PRAS_SHARED_TOKEN dans .env}
+      PRAS_SERVER_HOST: server
+      PRAS_SERVER_PORT: "8888"
+      PRAS_AGENT_ID: AGENT_DOCKER
+    volumes:
+      - certificates:/app/certificates:ro
+    depends_on:
+      - server
+    stdin_open: true
+    tty: true
+
+volumes:
+  certificates:
+  storage:
+  logs:

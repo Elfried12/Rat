@@ -40,6 +40,7 @@ from shared.protocol import (
     receive_message,
     send_message,
 )
+from shared.validators import sanitize_text
 
 
 @dataclass
@@ -116,8 +117,7 @@ class PRASServer:
         result = {}
 
         for field_name in allowed_string_fields:
-            value = data.get(field_name, "Unknown")
-            result[field_name] = value[:128] if isinstance(value, str) else "Unknown"
+            result[field_name] = sanitize_text(data.get(field_name))
 
         for field_name in allowed_integer_fields:
             value = data.get(field_name)
@@ -146,13 +146,8 @@ class PRASServer:
         if not isinstance(data, dict):
             return {}
 
-        hostname = data.get("hostname", "Unknown")
-
-        if not isinstance(hostname, str):
-            hostname = "Unknown"
-
         result = {
-            "hostname": hostname[:128],
+            "hostname": sanitize_text(data.get("hostname")),
             "interfaces": [],
         }
 
@@ -243,12 +238,17 @@ class PRASServer:
                         continue
 
                     if netmask is not None:
-                        netmask = netmask[:64] if isinstance(netmask, str) else None
+                        netmask = (
+                            sanitize_text(netmask, max_length=64)
+                            if isinstance(netmask, str)
+                            else None
+                        )
 
                     valid_addresses.append(
                         {
                             "type": address_type,
-                            "address": address_value,
+                            # Le suffixe de zone IPv6 ("%eth0") est libre.
+                            "address": sanitize_text(address_value, max_length=64),
                             "netmask": netmask,
                         }
                     )
@@ -261,7 +261,7 @@ class PRASServer:
 
             result["interfaces"].append(
                 {
-                    "name": name[:128],
+                    "name": sanitize_text(name),
                     "is_up": is_up,
                     "mtu": mtu,
                     "speed_mbps": speed,
@@ -562,7 +562,7 @@ class PRASServer:
                     logger.warning(
                         "Unsupported message from agent %s: %s",
                         session.agent_id,
-                        message_type,
+                        sanitize_text(message_type, max_length=64),
                     )
                     raise ValueError("Unsupported message type.")
 

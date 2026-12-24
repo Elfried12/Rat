@@ -12,6 +12,7 @@ from server.config.settings import (
     TRANSFER_CHUNK_SIZE,
     TRANSFER_ROOT,
 )
+from shared.validators import is_valid_filename
 
 
 @dataclass
@@ -63,31 +64,7 @@ class TransferManager:
 
     @staticmethod
     def validate_filename(filename):
-        if not isinstance(filename, str) or not filename:
-            return False
-
-        if filename in {".", ".."}:
-            return False
-
-        if len(filename) > 180:
-            return False
-
-        if Path(filename).name != filename:
-            return False
-
-        if "/" in filename or "\\" in filename:
-            return False
-
-        if any(ord(char) < 32 for char in filename):
-            return False
-
-        if any(char in filename for char in '<>:"|?*'):
-            return False
-
-        if filename.endswith((" ", ".")):
-            return False
-
-        return True
+        return is_valid_filename(filename)
 
     @staticmethod
     def validate_sha256(checksum):

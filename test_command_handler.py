@@ -1,63 +1,142 @@
-from unittest.mock import patch
+import asyncio
+import hashlib
+import threading
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
+import pytest
+
+from server.core.connection_manager import ConnectionManager
 from server.interface.command_handler import CommandHandler
 from server.services.transfer_authorization import TransferAuthorization
 
-
-class FakeServer:
-    def __init__(self):
-        self.transfer_authorization = TransferAuthorization()
+AGENT_ID = "AGENT_001"
+SESSION_ID = "SESSION_001"
 
 
-def main():
-    server = FakeServer()
-    handler = CommandHandler(server)
-    manager = server.transfer_authorization
+@pytest.fixture
+def server():
+    sessions = ConnectionManager()
+    sessions.add_session(AGENT_ID, SimpleNamespace(session_id=SESSION_ID))
 
-    # Création de deux demandes fictives
-    approval_request = manager.create_request("AGENT_001", "rapport.txt", 1024)
+    return SimpleNamespace(
+        sessions=sessions,
+        transfer_authorization=TransferAuthorization(),
+        schedule_transfer_decision=MagicMock(return_value=True),
+    )
 
-    denial_request = manager.create_request("AGENT_002", "document.pdf", 2048)
 
-    print("\n========== TEST COMMAND HANDLER ==========")
+@pytest.fixture
+def request_(server):
+    content = b"PRAS"
 
-    # Test 1 : afficher les demandes
-    handler.execute("requests")
+    return server.transfer_authorization.create_request(
+        agent_id=AGENT_ID,
+        session_id=SESSION_ID,
+        filename="rapport.txt",
+        expected_size=len(content),
+        expected_sha256=hashlib.sha256(content).hexdigest(),
+    )
 
-    print("[OK] Consultation des demandes.")
 
-    # Test 2 : approuver une demande
+async def test_requests_displays_pending_request(server, request_, capsys):
+    await CommandHandler(server).execute("requests")
+
+    output = capsys.readouterr().out
+
+    assert request_.request_id in output
+    assert "rapport.txt" in output
+
+
+@pytest.mark.parametrize(
+    ("action", "status", "approved"),
+    [("approve", "Approved", True), ("deny", "Denied", False)],
+)
+async def test_confirmed_decision_is_sent(server, request_, action, status, approved):
     with patch("builtins.input", return_value="oui"):
-        handler.execute(f"approve {approval_request.request_id}")
+        await CommandHandler(server).execute(f"{action} {request_.request_id}")
 
-    assert approval_request.status == "Approved"
-    print("[OK] Approbation confirmée.")
+    assert request_.status == status
+    server.schedule_transfer_decision.assert_called_once_with(
+        request_, approved=approved
+    )
 
-    # Test 3 : refuser une demande
-    with patch("builtins.input", return_value="oui"):
-        handler.execute(f"deny {denial_request.request_id}")
 
-    assert denial_request.status == "Denied"
-    print("[OK] Refus confirmé.")
-
-    # Test 4 : annuler une approbation
-    cancelled_request = manager.create_request("AGENT_001", "annulation.txt", 512)
-
+@pytest.mark.parametrize("action", ["approve", "deny"])
+async def test_unconfirmed_decision_changes_nothing(server, request_, action):
     with patch("builtins.input", return_value="non"):
-        handler.execute(f"approve {cancelled_request.request_id}")
+        await CommandHandler(server).execute(f"{action} {request_.request_id}")
 
-    assert cancelled_request.status == "Pending"
-    print("[OK] Annulation sans modification du statut.")
+    assert request_.status == "Pending"
+    server.schedule_transfer_decision.assert_not_called()
 
-    # Test 5 : vérifier qu'une demande traitée ne peut pas être réutilisée
+
+async def test_processed_request_cannot_be_decided_again(server, request_):
+    handler = CommandHandler(server)
+
     with patch("builtins.input", return_value="oui"):
-        handler.execute(f"deny {approval_request.request_id}")
+        await handler.execute(f"approve {request_.request_id}")
+        await handler.execute(f"deny {request_.request_id}")
 
-    assert approval_request.status == "Approved"
-    print("[OK] Réutilisation d'une demande traitée refusée.")
-
-    print("\nTous les tests sont réussis.")
+    assert request_.status == "Approved"
+    server.schedule_transfer_decision.assert_called_once()
 
 
-if __name__ == "__main__":
-    main()
+@pytest.mark.parametrize("action", ["approve", "deny"])
+async def test_confirmation_does_not_block_event_loop(server, request_, action):
+    """La saisie ne doit pas geler les heartbeats des agents."""
+
+    prompt_open = threading.Event()
+    loop_is_alive = threading.Event()
+    observed = []
+
+    def slow_operator(_prompt):
+        prompt_open.set()
+        observed.append(loop_is_alive.wait(timeout=2))
+        return "oui"
+
+    async def other_agent_activity():
+        while not prompt_open.is_set():
+            await asyncio.sleep(0.01)
+        loop_is_alive.set()
+
+    with patch("builtins.input", slow_operator):
+        await asyncio.gather(
+            other_agent_activity(),
+            CommandHandler(server).execute(f"{action} {request_.request_id}"),
+        )
+
+    assert observed == [True]
+
+
+@pytest.mark.parametrize("replacement", [None, "SESSION_002"])
+async def test_approval_refused_if_session_ends_during_prompt(
+    server, request_, replacement
+):
+    """L'agent peut se déconnecter pendant que l'opérateur réfléchit."""
+
+    def disconnect_then_confirm(_prompt):
+        server.sessions.remove_session(AGENT_ID)
+        if replacement:
+            server.sessions.add_session(
+                AGENT_ID, SimpleNamespace(session_id=replacement)
+            )
+        return "oui"
+
+    with patch("builtins.input", disconnect_then_confirm):
+        await CommandHandler(server).execute(f"approve {request_.request_id}")
+
+    assert request_.status == "Pending"
+    server.schedule_transfer_decision.assert_not_called()
+
+
+async def test_request_cancelled_during_prompt_is_not_approved(server, request_):
+    def cancel_then_confirm(_prompt):
+        server.transfer_authorization.cancel(request_.request_id, AGENT_ID, SESSION_ID)
+        return "oui"
+
+    with patch("builtins.input", cancel_then_confirm):
+        await CommandHandler(server).execute(f"approve {request_.request_id}")
+
+    assert request_.status == "Cancelled"
+    server.schedule_transfer_decision.assert_not_called()

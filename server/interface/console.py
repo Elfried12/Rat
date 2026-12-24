@@ -22,7 +22,7 @@ class ServerConsole:
             try:
                 command = await asyncio.to_thread(input, prompt)
 
-                self.handler.execute(command)
+                await self.handler.execute(command)
 
             except EOFError:
                 print("\n[*] Console input closed.")

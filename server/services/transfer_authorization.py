@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from server.config.settings import MAX_TRANSFER_SIZE
+from shared.validators import is_valid_filename
 
 
 @dataclass
@@ -55,10 +56,7 @@ class TransferAuthorization:
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("Identifiant de session invalide.")
 
-        if not isinstance(filename, str) or not filename:
-            raise ValueError("Nom de fichier invalide.")
-
-        if "/" in filename or "\\" in filename or filename in {".", ".."}:
+        if not is_valid_filename(filename):
             raise ValueError("Nom de fichier non autorisé.")
 
         if isinstance(expected_size, bool) or not isinstance(expected_size, int):

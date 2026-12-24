@@ -1,10 +1,20 @@
+import asyncio
+
+
 class CommandHandler:
+    """Interprète les commandes de l'opérateur.
+
+    Les commandes s'exécutent dans la boucle asyncio du serveur. Seule la
+    saisie d'une confirmation est déléguée à un thread : l'état partagé
+    (sessions, demandes) n'est donc jamais modifié depuis un autre thread.
+    """
+
     def __init__(self, server):
         self.server = server
         self.selected_agent = None
         self.running = True
 
-    def execute(self, command):
+    async def execute(self, command):
         parts = command.strip().split()
 
         if not parts:
@@ -33,10 +43,10 @@ class CommandHandler:
             self._show_transfer_requests()
 
         elif action == "approve":
-            self._approve_transfer(arguments)
+            await self._approve_transfer(arguments)
 
         elif action == "deny":
-            self._deny_transfer(arguments)
+            await self._deny_transfer(arguments)
 
         elif action == "back":
             self.selected_agent = None
@@ -104,7 +114,20 @@ class CommandHandler:
 
         print("\n=======================================")
 
-    def _approve_transfer(self, arguments):
+    @staticmethod
+    async def _confirm(prompt):
+        """Demande une confirmation sans bloquer les échanges avec les agents."""
+
+        answer = await asyncio.to_thread(input, prompt)
+
+        return answer.strip().lower() == "oui"
+
+    def _is_request_session_active(self, request):
+        session = self.server.sessions.get_session(request.agent_id)
+
+        return session is not None and session.session_id == request.session_id
+
+    async def _approve_transfer(self, arguments):
         if len(arguments) != 1:
             print("[!] Usage: approve <request_id>")
             return
@@ -120,18 +143,20 @@ class CommandHandler:
             print(f"[!] Demande indisponible : {request.status}")
             return
 
-        if self.server.sessions.get_session(request.agent_id) is None:
+        if not self._is_request_session_active(request):
             print("[!] Agent déconnecté.")
             return
 
-        confirmation = (
-            input(f"Confirmer l'approbation de {request_id} ? (oui/non) : ")
-            .strip()
-            .lower()
-        )
-
-        if confirmation != "oui":
+        if not await self._confirm(
+            f"Confirmer l'approbation de {request_id} ? (oui/non) : "
+        ):
             print("[*] Approbation annulée.")
+            return
+
+        # La session a pu se terminer pendant la saisie. Le statut et
+        # l'expiration de la demande sont revérifiés par approve().
+        if not self._is_request_session_active(request):
+            print("[!] Agent déconnecté pendant la confirmation.")
             return
 
         try:
@@ -154,7 +179,7 @@ class CommandHandler:
         except (ValueError, PermissionError, TimeoutError) as error:
             print(f"[!] Approbation impossible : {error}")
 
-    def _deny_transfer(self, arguments):
+    async def _deny_transfer(self, arguments):
         if len(arguments) != 1:
             print("[!] Usage: deny <request_id>")
             return
@@ -170,11 +195,9 @@ class CommandHandler:
             print(f"[!] Demande indisponible : {request.status}")
             return
 
-        confirmation = (
-            input(f"Confirmer le refus de {request_id} ? (oui/non) : ").strip().lower()
-        )
-
-        if confirmation != "oui":
+        if not await self._confirm(
+            f"Confirmer le refus de {request_id} ? (oui/non) : "
+        ):
             print("[*] Refus annulé.")
             return
 

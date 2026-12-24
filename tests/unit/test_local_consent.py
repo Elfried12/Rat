@@ -61,7 +61,7 @@ def test_numbers_are_never_reused(consents):
     assert add_request(consents, "REQ_2").number > first.number
 
 
-@pytest.mark.parametrize("permission", ["camera.snapshot", "inconnue", None, ["x"]])
+@pytest.mark.parametrize("permission", ["camera.stream", "inconnue", None, ["x"]])
 def test_unsupported_permission_is_never_presented(consents, permission):
     with pytest.raises(PermissionError):
         add_request(consents, permission=permission)

@@ -26,9 +26,12 @@ FILE_RECEPTION = "transfer.server_to_client"
 FILE_SEARCH = "files.search"
 SECURITY_AUDIT = "security.audit"
 SCREEN_CAPTURE = "screen.capture"
+CAMERA_SNAPSHOT = "camera.snapshot"
 
 # Une seule demande à la fois, et un accord qui ne sert qu'une fois.
-SINGLE_USE_PERMISSIONS = frozenset({FILE_RECEPTION, SECURITY_AUDIT, SCREEN_CAPTURE})
+SINGLE_USE_PERMISSIONS = frozenset(
+    {FILE_RECEPTION, SECURITY_AUDIT, SCREEN_CAPTURE, CAMERA_SNAPSHOT}
+)
 
 # Opérations sans paramètre, décrites par un texte fixe.
 ONE_SHOT_DESCRIPTIONS = {
@@ -36,6 +39,11 @@ ONE_SHOT_DESCRIPTIONS = {
         "Contrôler la sécurité de ce poste : pare-feu, antivirus, mises à jour, UAC, "
         "Bureau à distance et chiffrement du disque. Le rapport sera conservé sur le "
         "serveur. Aucun réglage n'est modifié ; aucun compte ni mot de passe n'est lu."
+    ),
+    CAMERA_SNAPSHOT: (
+        "/!\\ ACTIVER LA CAMÉRA pour prendre une seule photo. Vous verrez la photo "
+        "et déciderez ensuite de l'envoyer ou de la supprimer. Une photo envoyée "
+        "est conservée sur le serveur."
     ),
     SCREEN_CAPTURE: (
         "Capturer une fois l'écran principal. Vous verrez l'image et déciderez "

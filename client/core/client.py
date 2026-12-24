@@ -15,6 +15,7 @@ from client.config.settings import (
     TRANSFER_CHUNK_SIZE,
 )
 from client.core.connection import connect_to_server
+from client.modules.camera import CameraUnavailableError
 from client.modules.diagnostics import (
     DestinationNotAllowedError,
     DiagnosticRunner,
@@ -22,8 +23,12 @@ from client.modules.diagnostics import (
 from client.modules.file_manager import ClientFileManager
 from client.modules.file_receiver import FileReceiver, ReceptionError
 from client.modules.file_search import FileSearcher
+from client.modules.image_capture import (
+    IMAGE_SOURCES,
+    CaptureDeclinedError,
+    ImageCapturer,
+)
 from client.modules.network_info import get_network_info
-from client.modules.screenshot import CaptureDeclinedError, ScreenCapturer
 from client.modules.security_audit import run_audit
 from client.modules.system_info import get_system_info
 from client.services.consent_manager import LocalConsentManager
@@ -33,6 +38,7 @@ from shared.file_search import describe_criteria
 from shared.protocol import (
     CAPTURE_DECISION_TIMEOUT,
     CONSENT_REQUEST_TIMEOUT,
+    ERROR_CAMERA_UNAVAILABLE,
     ERROR_CAPTURE_DECLINED,
     ERROR_CONSENT_MISSING,
     ERROR_DESTINATION_NOT_ALLOWED,
@@ -55,8 +61,6 @@ from shared.protocol import (
     MESSAGE_HEARTBEAT_ACK,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
-    MESSAGE_SCREEN_CAPTURE_REQUEST,
-    MESSAGE_SCREEN_CAPTURE_RESULT,
     MESSAGE_SECURITY_AUDIT_REQUEST,
     MESSAGE_SECURITY_AUDIT_RESULT,
     MESSAGE_TRANSFER_CANCEL,
@@ -76,6 +80,7 @@ QUEUE_LIMIT = 100
 HEARTBEAT_TIMEOUT = 10
 
 CONTROL_MESSAGES = {
+    *IMAGE_SOURCES,
     MESSAGE_CONSENT_REQUEST,
     MESSAGE_DIAGNOSTIC_REQUEST,
     MESSAGE_FILE_PUSH_CANCEL,
@@ -83,7 +88,6 @@ CONTROL_MESSAGES = {
     MESSAGE_FILE_PUSH_DATA,
     MESSAGE_FILE_SEARCH_REQUEST,
     MESSAGE_NETWORK_INFO_REQUEST,
-    MESSAGE_SCREEN_CAPTURE_REQUEST,
     MESSAGE_SECURITY_AUDIT_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
@@ -122,7 +126,7 @@ class PRASClient:
         self.diagnostics = DiagnosticRunner(DIAGNOSTIC_DESTINATIONS)
         self.receiver = FileReceiver(RECEIVED_ROOT, MAX_TRANSFER_SIZE)
         self.searcher = FileSearcher(SEARCH_DIRECTORIES)
-        self.capturer = ScreenCapturer(CAPTURE_PREVIEW_ROOT, CAPTURE_DECISION_TIMEOUT)
+        self.capturer = ImageCapturer(CAPTURE_PREVIEW_ROOT, CAPTURE_DECISION_TIMEOUT)
         self.capture_task = None
         self.consents = LocalConsentManager(
             diagnostics=self.diagnostics,
@@ -343,8 +347,8 @@ class PRASClient:
         elif message_type == MESSAGE_SECURITY_AUDIT_REQUEST:
             await self._handle_security_audit_request(message)
 
-        elif message_type == MESSAGE_SCREEN_CAPTURE_REQUEST:
-            await self._start_screen_capture(message)
+        elif message_type in IMAGE_SOURCES:
+            await self._start_image_capture(message)
 
         elif message_type == MESSAGE_FILE_SEARCH_REQUEST:
             await self._handle_file_search_request(message)
@@ -657,54 +661,58 @@ class PRASClient:
             collect,
         )
 
-    async def _start_screen_capture(self, message):
+    async def _start_image_capture(self, message):
         """Capture en tâche de fond.
 
         L'utilisateur peut réfléchir deux minutes : les autres messages du
         serveur doivent continuer d'être traités pendant ce temps.
         """
 
+        source = IMAGE_SOURCES[message["type"]]
+
         if self.capture_task and not self.capture_task.done():
             await self._send(
                 {
-                    "type": MESSAGE_SCREEN_CAPTURE_RESULT,
+                    "type": source.result_type,
                     "request_id": message.get("request_id"),
                     "error": ERROR_REQUEST_REJECTED,
                 }
             )
             return
 
-        self.capture_task = asyncio.create_task(self._capture_screen(message))
+        self.capture_task = asyncio.create_task(self._capture_image(message, source))
 
-    async def _capture_screen(self, message):
+    async def _capture_image(self, message, source):
         async def collect():
             try:
-                content = await self.capturer.capture()
+                content = await self.capturer.capture(source)
             except CaptureDeclinedError:
                 return {"error": ERROR_CAPTURE_DECLINED}
+            except CameraUnavailableError as error:
+                logger.warning("Camera unavailable.")
+                print(f"[CAPTURE] {error}")
+                return {"error": ERROR_CAMERA_UNAVAILABLE}
 
             return {"image": base64.b64encode(content).decode("ascii")}
 
         try:
             await self._run_with_consent(
                 message,
-                MESSAGE_SCREEN_CAPTURE_RESULT,
-                "screen.capture",
+                source.result_type,
+                source.permission,
                 message.get("operation_id"),
-                "Capture d'écran",
+                source.label,
                 collect,
             )
         except OSError as error:
-            logger.warning("Screen capture not sent: %s", error)
+            logger.warning("%s not sent: %s", source.label, error)
 
     def _decide_capture(self, share):
         if not self.capturer.decide(share):
             print("[!] Aucune capture en attente de décision.")
             return
 
-        logger.info(
-            "Screen capture %s by local user.", "shared" if share else "deleted"
-        )
+        logger.info("Image %s by local user.", "shared" if share else "deleted")
         print("[CAPTURE] " + ("Envoi de l'image." if share else "Image supprimée."))
 
     async def _handle_file_search_request(self, message):
@@ -1084,8 +1092,8 @@ class PRASClient:
         print("  cancel           Annuler un envoi ou une réception")
         print("  accept <numéro>  Accepter une demande de l'opérateur")
         print("  refuse <numéro>  Refuser une demande de l'opérateur")
-        print("  share            Envoyer la capture d'écran affichée")
-        print("  discard          Supprimer la capture d'écran affichée")
+        print("  share            Envoyer l'image affichée")
+        print("  discard          Supprimer l'image affichée")
         print("  consents         Afficher les demandes et accords en cours")
         print("  revoke <perm.>   Retirer un accord, ex. diagnostics.ping")
         print("  status           Afficher l'état du client")

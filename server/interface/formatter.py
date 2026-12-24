@@ -31,6 +31,7 @@ Commandes disponibles :
   run <diag.> [param.] Lancer un diagnostic, avec l'accord de l'utilisateur
   audit                Auditer la sécurité, avec l'accord de l'utilisateur
   screenshot [motif]   Demander une capture, que l'utilisateur voit avant envoi
+  photo [motif]        Demander une photo, que l'utilisateur voit avant envoi
   search <critères>    Chercher des fichiers, avec l'accord de l'utilisateur
                        ex. search nom=rapport ext=pdf max=5mo
   files                Lister les fichiers du dossier d'envoi

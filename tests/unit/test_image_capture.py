@@ -1,19 +1,23 @@
 import asyncio
 import io
 import os
+import threading
 
 import pytest
 from PIL import Image
 
-from client.modules import screenshot as module
-from client.modules.screenshot import (
+from client.modules import image_capture as module
+from client.modules.image_capture import (
+    IMAGE_SOURCES,
     CaptureDeclinedError,
-    ScreenCapturer,
+    ImageCapturer,
     encode_capture,
 )
 from server.services.agent_storage import AgentStorage
 from server.services.remote_operations import RemoteOperations
 from shared.protocol import MAX_CAPTURE_SIZE
+
+SCREEN = IMAGE_SOURCES["SCREEN_CAPTURE_REQUEST"]
 
 
 def noise(width, height):
@@ -33,18 +37,20 @@ def opened(monkeypatch):
         return True
 
     monkeypatch.setattr(module, "CAPTURE_DELAY", 0)
-    monkeypatch.setattr(module, "grab_screen", lambda: Image.new("RGB", (640, 480)))
+    monkeypatch.setattr(
+        module.screenshot, "grab_screen", lambda: Image.new("RGB", (640, 480))
+    )
     monkeypatch.setattr(module, "open_preview", open_preview)
     return previews
 
 
 @pytest.fixture
 def capturer(tmp_path):
-    return ScreenCapturer(tmp_path / "previews", timeout=5)
+    return ImageCapturer(tmp_path / "previews", timeout=5)
 
 
 async def answer(capturer, share):
-    task = asyncio.create_task(capturer.capture())
+    task = asyncio.create_task(capturer.capture(SCREEN))
 
     async with asyncio.timeout(5):
         while not capturer.awaiting_decision:
@@ -90,16 +96,16 @@ async def test_discarded_image_is_deleted(opened, capturer):
 
 
 async def test_silence_deletes_the_image(opened, tmp_path):
-    capturer = ScreenCapturer(tmp_path / "previews", timeout=0.05)
+    capturer = ImageCapturer(tmp_path / "previews", timeout=0.05)
 
     with pytest.raises(CaptureDeclinedError):
-        await capturer.capture()
+        await capturer.capture(SCREEN)
 
     assert list(capturer.root.iterdir()) == []
 
 
 async def test_interruption_deletes_the_preview(opened, capturer):
-    task = asyncio.create_task(capturer.capture())
+    task = asyncio.create_task(capturer.capture(SCREEN))
 
     while not capturer.awaiting_decision:
         await asyncio.sleep(0.01)
@@ -118,9 +124,24 @@ def test_decision_without_capture_is_refused(capturer):
 def test_old_previews_are_deleted_at_startup(tmp_path):
     (tmp_path / "apercu-ancien.jpg").write_bytes(b"x")
 
-    ScreenCapturer(tmp_path, timeout=1)
+    ImageCapturer(tmp_path, timeout=1)
 
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_blocked_source_is_abandoned(capturer, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(module, "CAPTURE_DELAY", 0)
+    monkeypatch.setattr(module, "GRAB_TIMEOUT", 0.05)
+    monkeypatch.setattr(module.screenshot, "grab_screen", release.wait)
+
+    try:
+        with pytest.raises(TimeoutError):
+            await capturer.capture(SCREEN)
+    finally:
+        release.set()
+
+    assert list(capturer.root.iterdir()) == []
 
 
 # --- Côté serveur

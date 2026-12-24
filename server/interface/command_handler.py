@@ -59,6 +59,9 @@ class CommandHandler:
         elif action == "screenshot":
             self._capture_screen(" ".join(arguments))
 
+        elif action == "photo":
+            self._take_photo(" ".join(arguments))
+
         elif action == "search":
             self._search_files(command.strip()[len(action) :])
 
@@ -192,6 +195,15 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_capture(session, reason):
+            print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _take_photo(self, reason):
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not self.server.remote_operations.start_photo(session, reason):
             print("[!] Une opération est déjà en cours pour cet agent.")
 
     def _search_files(self, text):

@@ -40,6 +40,7 @@ from server.services.transfer_authorization import TransferAuthorization
 from server.services.transfer_manager import TransferManager
 from shared.protocol import (
     MAX_TRANSFER_CHUNK_SIZE,
+    MESSAGE_CAMERA_SNAPSHOT_RESULT,
     MESSAGE_CONSENT_RESPONSE,
     MESSAGE_CONSENT_REVOKED,
     MESSAGE_DIAGNOSTIC_RESULT,
@@ -101,6 +102,7 @@ class PRASServer:
             captures=AgentStorage(
                 CAPTURE_ROOT, "capture", "jpg", MAX_CAPTURES_PER_AGENT
             ),
+            photos=AgentStorage(CAPTURE_ROOT, "photo", "jpg", MAX_CAPTURES_PER_AGENT),
             display_search_results=show_search_results,
             outgoing_files=self.outgoing_files,
         )
@@ -605,6 +607,7 @@ class PRASServer:
                     MESSAGE_FILE_PUSH_ACK,
                     MESSAGE_FILE_SEARCH_RESULT,
                     MESSAGE_NETWORK_INFO_RESULT,
+                    MESSAGE_CAMERA_SNAPSHOT_RESULT,
                     MESSAGE_SCREEN_CAPTURE_RESULT,
                     MESSAGE_SECURITY_AUDIT_RESULT,
                 }:

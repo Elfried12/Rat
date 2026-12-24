@@ -9,6 +9,7 @@
 | Transfert serveur vers client (`push`) | Consentement local, puis `transfer.server_to_client` |
 | Recherche de fichiers (`search`) | Consentement local, puis `files.search` |
 | Audit de sécurité (`audit`) | Consentement local à usage unique, puis `security.audit` |
+| Capture d'écran (`screenshot`) | Consentement local, aperçu et confirmation, puis `screen.capture` |
 | Transfert client vers serveur | `TransferAuthorization` (hors gestionnaire) |
 | Informations système | Envoyées à la connexion, sans demande |
 | Autres permissions | Déclarées, aucune opération ne les utilise encore |

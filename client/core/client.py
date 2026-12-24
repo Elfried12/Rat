@@ -4,6 +4,7 @@ import binascii
 
 from client.config.settings import (
     AGENT_ID,
+    CAPTURE_PREVIEW_ROOT,
     DIAGNOSTIC_DESTINATIONS,
     HEARTBEAT_INTERVAL,
     MAX_TRANSFER_SIZE,
@@ -22,6 +23,7 @@ from client.modules.file_manager import ClientFileManager
 from client.modules.file_receiver import FileReceiver, ReceptionError
 from client.modules.file_search import FileSearcher
 from client.modules.network_info import get_network_info
+from client.modules.screenshot import CaptureDeclinedError, ScreenCapturer
 from client.modules.security_audit import run_audit
 from client.modules.system_info import get_system_info
 from client.services.consent_manager import LocalConsentManager
@@ -29,7 +31,9 @@ from client.services.logger import logger
 from shared.diagnostics import describe_operation
 from shared.file_search import describe_criteria
 from shared.protocol import (
+    CAPTURE_DECISION_TIMEOUT,
     CONSENT_REQUEST_TIMEOUT,
+    ERROR_CAPTURE_DECLINED,
     ERROR_CONSENT_MISSING,
     ERROR_DESTINATION_NOT_ALLOWED,
     ERROR_OPERATION_FAILED,
@@ -51,6 +55,8 @@ from shared.protocol import (
     MESSAGE_HEARTBEAT_ACK,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
+    MESSAGE_SCREEN_CAPTURE_REQUEST,
+    MESSAGE_SCREEN_CAPTURE_RESULT,
     MESSAGE_SECURITY_AUDIT_REQUEST,
     MESSAGE_SECURITY_AUDIT_RESULT,
     MESSAGE_TRANSFER_CANCEL,
@@ -77,6 +83,7 @@ CONTROL_MESSAGES = {
     MESSAGE_FILE_PUSH_DATA,
     MESSAGE_FILE_SEARCH_REQUEST,
     MESSAGE_NETWORK_INFO_REQUEST,
+    MESSAGE_SCREEN_CAPTURE_REQUEST,
     MESSAGE_SECURITY_AUDIT_REQUEST,
     MESSAGE_TRANSFER_REQUEST,
     MESSAGE_TRANSFER_DECISION,
@@ -115,6 +122,8 @@ class PRASClient:
         self.diagnostics = DiagnosticRunner(DIAGNOSTIC_DESTINATIONS)
         self.receiver = FileReceiver(RECEIVED_ROOT, MAX_TRANSFER_SIZE)
         self.searcher = FileSearcher(SEARCH_DIRECTORIES)
+        self.capturer = ScreenCapturer(CAPTURE_PREVIEW_ROOT, CAPTURE_DECISION_TIMEOUT)
+        self.capture_task = None
         self.consents = LocalConsentManager(
             diagnostics=self.diagnostics,
             receiver=self.receiver,
@@ -333,6 +342,9 @@ class PRASClient:
 
         elif message_type == MESSAGE_SECURITY_AUDIT_REQUEST:
             await self._handle_security_audit_request(message)
+
+        elif message_type == MESSAGE_SCREEN_CAPTURE_REQUEST:
+            await self._start_screen_capture(message)
 
         elif message_type == MESSAGE_FILE_SEARCH_REQUEST:
             await self._handle_file_search_request(message)
@@ -644,6 +656,56 @@ class PRASClient:
             "Audit de sécurité en cours, jusqu'à une minute.",
             collect,
         )
+
+    async def _start_screen_capture(self, message):
+        """Capture en tâche de fond.
+
+        L'utilisateur peut réfléchir deux minutes : les autres messages du
+        serveur doivent continuer d'être traités pendant ce temps.
+        """
+
+        if self.capture_task and not self.capture_task.done():
+            await self._send(
+                {
+                    "type": MESSAGE_SCREEN_CAPTURE_RESULT,
+                    "request_id": message.get("request_id"),
+                    "error": ERROR_REQUEST_REJECTED,
+                }
+            )
+            return
+
+        self.capture_task = asyncio.create_task(self._capture_screen(message))
+
+    async def _capture_screen(self, message):
+        async def collect():
+            try:
+                content = await self.capturer.capture()
+            except CaptureDeclinedError:
+                return {"error": ERROR_CAPTURE_DECLINED}
+
+            return {"image": base64.b64encode(content).decode("ascii")}
+
+        try:
+            await self._run_with_consent(
+                message,
+                MESSAGE_SCREEN_CAPTURE_RESULT,
+                "screen.capture",
+                message.get("operation_id"),
+                "Capture d'écran",
+                collect,
+            )
+        except OSError as error:
+            logger.warning("Screen capture not sent: %s", error)
+
+    def _decide_capture(self, share):
+        if not self.capturer.decide(share):
+            print("[!] Aucune capture en attente de décision.")
+            return
+
+        logger.info(
+            "Screen capture %s by local user.", "shared" if share else "deleted"
+        )
+        print("[CAPTURE] " + ("Envoi de l'image." if share else "Image supprimée."))
 
     async def _handle_file_search_request(self, message):
         try:
@@ -1022,6 +1084,8 @@ class PRASClient:
         print("  cancel           Annuler un envoi ou une réception")
         print("  accept <numéro>  Accepter une demande de l'opérateur")
         print("  refuse <numéro>  Refuser une demande de l'opérateur")
+        print("  share            Envoyer la capture d'écran affichée")
+        print("  discard          Supprimer la capture d'écran affichée")
         print("  consents         Afficher les demandes et accords en cours")
         print("  revoke <perm.>   Retirer un accord, ex. diagnostics.ping")
         print("  status           Afficher l'état du client")
@@ -1059,7 +1123,8 @@ class PRASClient:
             if action == "help":
                 print(
                     "help | send <fichier> | confirm | cancel | accept <numéro> | "
-                    "refuse <numéro> | consents | revoke <permission> | status | exit"
+                    "refuse <numéro> | share | discard | consents | "
+                    "revoke <permission> | status | exit"
                 )
 
             elif action == "send":
@@ -1080,6 +1145,9 @@ class PRASClient:
                     parts[1] if len(parts) == 2 else "",
                     approved=action == "accept",
                 )
+
+            elif action in {"share", "discard"}:
+                self._decide_capture(share=action == "share")
 
             elif action == "consents":
                 self._show_consents()
@@ -1112,6 +1180,8 @@ class PRASClient:
                 self.reader_task,
                 self.heartbeat_task,
                 self.control_task,
+                # Supprime aussi l'aperçu en attente.
+                self.capture_task,
             ]
 
             for task in tasks:
@@ -1126,6 +1196,7 @@ class PRASClient:
             self.reader_task = None
             self.heartbeat_task = None
             self.control_task = None
+            self.capture_task = None
 
             if self.writer:
                 self.writer.close()

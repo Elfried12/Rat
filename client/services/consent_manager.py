@@ -25,15 +25,24 @@ PERMISSION_DESCRIPTIONS = {
 FILE_RECEPTION = "transfer.server_to_client"
 FILE_SEARCH = "files.search"
 SECURITY_AUDIT = "security.audit"
+SCREEN_CAPTURE = "screen.capture"
 
 # Une seule demande à la fois, et un accord qui ne sert qu'une fois.
-SINGLE_USE_PERMISSIONS = frozenset({FILE_RECEPTION, SECURITY_AUDIT})
+SINGLE_USE_PERMISSIONS = frozenset({FILE_RECEPTION, SECURITY_AUDIT, SCREEN_CAPTURE})
 
-AUDIT_DESCRIPTION = (
-    "Contrôler la sécurité de ce poste : pare-feu, antivirus, mises à jour, UAC, "
-    "Bureau à distance et chiffrement du disque. Le rapport sera conservé sur le "
-    "serveur. Aucun réglage n'est modifié ; aucun compte ni mot de passe n'est lu."
-)
+# Opérations sans paramètre, décrites par un texte fixe.
+ONE_SHOT_DESCRIPTIONS = {
+    SECURITY_AUDIT: (
+        "Contrôler la sécurité de ce poste : pare-feu, antivirus, mises à jour, UAC, "
+        "Bureau à distance et chiffrement du disque. Le rapport sera conservé sur le "
+        "serveur. Aucun réglage n'est modifié ; aucun compte ni mot de passe n'est lu."
+    ),
+    SCREEN_CAPTURE: (
+        "Capturer une fois l'écran principal. Vous verrez l'image et déciderez "
+        "ensuite de l'envoyer ou de la supprimer. Une image envoyée est conservée "
+        "sur le serveur."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -80,7 +89,7 @@ class LocalConsentManager:
                 "description": PERMISSION_DESCRIPTIONS[permission],
             }
 
-        if permission == SECURITY_AUDIT:
+        if isinstance(permission, str) and permission in ONE_SHOT_DESCRIPTIONS:
             operation_id = message.get("operation_id")
 
             if not isinstance(operation_id, str) or not re.fullmatch(
@@ -91,7 +100,7 @@ class LocalConsentManager:
             return {
                 "permission": permission,
                 "operation_id": operation_id,
-                "description": AUDIT_DESCRIPTION,
+                "description": ONE_SHOT_DESCRIPTIONS[permission],
             }
 
         if self._searcher is not None and permission == FILE_SEARCH:

@@ -33,6 +33,10 @@ OUTGOING_ROOT = BASE_DIR.parent / "storage" / "outgoing"
 # Rapports d'audit de sécurité
 AUDIT_ROOT = BASE_DIR.parent / "storage" / "audits"
 
+# Captures d'écran partagées par les utilisateurs
+CAPTURE_ROOT = BASE_DIR.parent / "storage" / "captures"
+MAX_CAPTURES_PER_AGENT = 10
+
 MAX_TRANSFER_SIZE = 10 * 1024 * 1024  # 10 Mo
 TRANSFER_CHUNK_SIZE = 64 * 1024  # 64 Ko
 

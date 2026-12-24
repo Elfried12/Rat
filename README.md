@@ -20,6 +20,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 - Diagnostics prédéfinis avec accord local (voir `docs/diagnostics.md`).
 - Recherche de fichiers dans des dossiers autorisés (voir `docs/search.md`).
 - Audit de sécurité en lecture seule des postes Windows (voir `docs/security_audit.md`).
+- Capture d'écran ponctuelle, montrée à l'utilisateur avant envoi (voir `docs/multimedia.md`).
 - Transfert de fichiers dans les deux sens, avec demande et validation explicites (voir `docs/transfers.md`).
 - Vérification de l'intégrité des fichiers avec SHA-256.
 - Annulation et gestion des erreurs de transfert.
@@ -33,6 +34,7 @@ Les fonctionnalités sont conçues pour fonctionner dans un cadre transparent, a
 | asyncio | Communication asynchrone |
 | TLS / cryptography | Sécurisation des communications |
 | psutil | Informations système et réseau |
+| Pillow | Capture d'écran |
 | Poetry | Gestion des dépendances |
 | pytest | Tests unitaires |
 | pytest-asyncio | Tests asynchrones |

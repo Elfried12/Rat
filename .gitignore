@@ -53,6 +53,9 @@ storage/client_received/*
 !storage/client_received/.gitkeep
 storage/audits/*
 !storage/audits/.gitkeep
+storage/captures/*
+!storage/captures/.gitkeep
+storage/capture_previews/
 
 # Fichiers temporaires
 *.tmp

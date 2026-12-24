@@ -11,11 +11,13 @@ from datetime import UTC, datetime
 
 from server.config.settings import (
     AUDIT_ROOT,
+    CAPTURE_ROOT,
     CERTIFICATE_FILE,
     DISCONNECT_GRACE_PERIOD,
     HEARTBEAT_TIMEOUT,
     HOST,
     MAX_AGENTS,
+    MAX_CAPTURES_PER_AGENT,
     MAX_TRANSFER_SIZE,
     OUTGOING_ROOT,
     PORT,
@@ -28,6 +30,7 @@ from server.interface.formatter import (
     show_network_info,
     show_search_results,
 )
+from server.services.agent_storage import AgentStorage
 from server.services.audit_logger import logger
 from server.services.audit_reports import AuditReportStore
 from server.services.outgoing_files import OutgoingFileManager
@@ -46,6 +49,7 @@ from shared.protocol import (
     MESSAGE_HEARTBEAT,
     MESSAGE_HEARTBEAT_ACK,
     MESSAGE_NETWORK_INFO_RESULT,
+    MESSAGE_SCREEN_CAPTURE_RESULT,
     MESSAGE_SECURITY_AUDIT_RESULT,
     MESSAGE_TRANSFER_CANCEL,
     MESSAGE_TRANSFER_COMPLETE,
@@ -94,6 +98,9 @@ class PRASServer:
             display_network_info=show_network_info,
             display_audit_report=show_audit_report,
             audit_reports=AuditReportStore(AUDIT_ROOT),
+            captures=AgentStorage(
+                CAPTURE_ROOT, "capture", "jpg", MAX_CAPTURES_PER_AGENT
+            ),
             display_search_results=show_search_results,
             outgoing_files=self.outgoing_files,
         )
@@ -598,6 +605,7 @@ class PRASServer:
                     MESSAGE_FILE_PUSH_ACK,
                     MESSAGE_FILE_SEARCH_RESULT,
                     MESSAGE_NETWORK_INFO_RESULT,
+                    MESSAGE_SCREEN_CAPTURE_RESULT,
                     MESSAGE_SECURITY_AUDIT_RESULT,
                 }:
                     self.remote_operations.handle_reply(session, message)

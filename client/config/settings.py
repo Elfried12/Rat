@@ -47,6 +47,11 @@ TRANSFER_CHUNK_SIZE = 64 * 1024
 CLIENT_TRANSFER_ROOT.mkdir(parents=True, exist_ok=True)
 RECEIVED_ROOT.mkdir(parents=True, exist_ok=True)
 
+# Aperçus de capture d'écran, supprimés après la décision de l'utilisateur
+CAPTURE_PREVIEW_ROOT = (
+    Path(__file__).resolve().parents[2] / "storage" / "capture_previews"
+)
+
 # Dossiers où l'opérateur peut chercher des fichiers, avec accord local.
 # Liste fixée ici, côté client. Séparateur : ";" sous Windows, ":" ailleurs.
 SEARCH_DIRECTORIES = [

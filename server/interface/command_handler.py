@@ -56,6 +56,9 @@ class CommandHandler:
         elif action == "audit":
             self._start_audit()
 
+        elif action == "screenshot":
+            self._capture_screen(" ".join(arguments))
+
         elif action == "search":
             self._search_files(command.strip()[len(action) :])
 
@@ -180,6 +183,15 @@ class CommandHandler:
             return
 
         if not self.server.remote_operations.start_audit(session):
+            print("[!] Une opération est déjà en cours pour cet agent.")
+
+    def _capture_screen(self, reason):
+        session = self._get_selected_session()
+
+        if session is None:
+            return
+
+        if not self.server.remote_operations.start_capture(session, reason):
             print("[!] Une opération est déjà en cours pour cet agent.")
 
     def _search_files(self, text):

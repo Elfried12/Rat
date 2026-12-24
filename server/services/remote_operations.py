@@ -11,13 +11,16 @@ from server.services.permission_manager import SINGLE_USE_PERMISSIONS
 from shared.diagnostics import MAX_DIAGNOSTIC_OUTPUT, describe_operation
 from shared.file_search import MAX_SEARCH_RESULTS, describe_criteria
 from shared.protocol import (
+    CAPTURE_DECISION_TIMEOUT,
     CONSENT_REQUEST_TIMEOUT,
+    ERROR_CAPTURE_DECLINED,
     ERROR_CONSENT_MISSING,
     ERROR_DESTINATION_NOT_ALLOWED,
     ERROR_INTEGRITY,
     ERROR_OPERATION_FAILED,
     ERROR_REQUEST_REJECTED,
     ERROR_TRANSFER_CANCELLED,
+    MAX_CAPTURE_SIZE,
     MAX_TRANSFER_CHUNK_SIZE,
     MESSAGE_CONSENT_REQUEST,
     MESSAGE_CONSENT_RESPONSE,
@@ -31,6 +34,8 @@ from shared.protocol import (
     MESSAGE_FILE_SEARCH_RESULT,
     MESSAGE_NETWORK_INFO_REQUEST,
     MESSAGE_NETWORK_INFO_RESULT,
+    MESSAGE_SCREEN_CAPTURE_REQUEST,
+    MESSAGE_SCREEN_CAPTURE_RESULT,
     MESSAGE_SECURITY_AUDIT_REQUEST,
     MESSAGE_SECURITY_AUDIT_RESULT,
     PERMISSION_DURATION,
@@ -41,6 +46,7 @@ from shared.validators import sanitize_output, sanitize_text
 NETWORK_READ = "network.read"
 FILE_SEARCH = "files.search"
 SECURITY_AUDIT = "security.audit"
+SCREEN_CAPTURE = "screen.capture"
 FILE_PUSH = "transfer.server_to_client"
 PUSH_TASK_NAME = "pras-file-push"
 
@@ -53,6 +59,8 @@ DIAGNOSTIC_REPLY_MARGIN = 5
 FILE_PUSH_TIMEOUT = 30
 FILE_SEARCH_TIMEOUT = 30
 SECURITY_AUDIT_TIMEOUT = 60
+# Délai avant capture, décision de l'utilisateur, encodage et envoi.
+SCREEN_CAPTURE_TIMEOUT = CAPTURE_DECISION_TIMEOUT + 30
 
 ERROR_MESSAGES = {
     ERROR_DESTINATION_NOT_ALLOWED: "destination non autorisée sur ce poste",
@@ -60,6 +68,7 @@ ERROR_MESSAGES = {
     ERROR_OPERATION_FAILED: "échec de l'opération sur le poste",
     ERROR_REQUEST_REJECTED: "demande rejetée automatiquement par le poste",
     ERROR_TRANSFER_CANCELLED: "transfert annulé ou expiré sur le poste",
+    ERROR_CAPTURE_DECLINED: "image non partagée par l'utilisateur",
     ERROR_INTEGRITY: "fichier corrompu, supprimé par le poste",
 }
 
@@ -83,6 +92,7 @@ class RemoteOperations:
         display_network_info,
         display_audit_report=None,
         audit_reports=None,
+        captures=None,
         display_search_results=None,
         outgoing_files=None,
         notify=print,
@@ -94,6 +104,7 @@ class RemoteOperations:
         self._display_network_info = display_network_info
         self._display_audit_report = display_audit_report
         self._audit_reports = audit_reports
+        self._captures = captures
         self._display_search_results = display_search_results
         self._outgoing_files = outgoing_files
         self._notify = notify
@@ -109,6 +120,9 @@ class RemoteOperations:
 
     def start_audit(self, session):
         return self._start(session, self.run_audit)
+
+    def start_capture(self, session, reason=""):
+        return self._start(session, self.capture_screen, reason)
 
     def start_search(self, session, criteria):
         return self._start(session, self.search_files, criteria)
@@ -264,6 +278,68 @@ class RemoteOperations:
             self._notify(f"[*] Rapport enregistré : {path}")
 
         return True
+
+    async def capture_screen(self, session, reason=""):
+        """Demande une capture. Elle n'arrive que si l'utilisateur la partage."""
+
+        operation_id = uuid.uuid4().hex
+        label = "capture d'écran"
+
+        reply = await self._execute(
+            session,
+            label=label,
+            permission=SCREEN_CAPTURE,
+            operation_id=operation_id,
+            consent_details={"reason": sanitize_text(reason, max_length=200)},
+            request={
+                "type": MESSAGE_SCREEN_CAPTURE_REQUEST,
+                "operation_id": operation_id,
+            },
+            reply_type=MESSAGE_SCREEN_CAPTURE_RESULT,
+            timeout=SCREEN_CAPTURE_TIMEOUT,
+        )
+
+        if reply is None:
+            return False
+
+        content = self._decode_capture(reply.get("image"))
+
+        if content is None:
+            self._report_failure(session, label, reply)
+            return False
+
+        try:
+            path = await asyncio.to_thread(
+                self._captures.save, session.agent_id, content
+            )
+        except (OSError, ValueError) as error:
+            logger.error("Screen capture not saved: %s", error)
+            self._notify(f"[!] Capture non enregistrée : {error}")
+            return False
+
+        self._log_completed(session, label, success=True)
+        logger.info("Screen capture saved: %s", path.name)
+        self._notify(f"\n[+] {session.agent_id} - {label} enregistrée : {path}")
+        return True
+
+    @staticmethod
+    def _decode_capture(image):
+        """Décode une image JPEG bornée, ou retourne None.
+
+        Le contenu n'est pas interprété : analyser une image venue d'un agent
+        exposerait le serveur aux failles du décodeur.
+        """
+
+        if not isinstance(image, str) or len(image) > MAX_CAPTURE_SIZE * 4 // 3 + 4:
+            return None
+
+        try:
+            content = base64.b64decode(image, validate=True)
+        except ValueError:
+            return None
+
+        is_jpeg = content.startswith(b"\xff\xd8\xff") and content.endswith(b"\xff\xd9")
+        return content if is_jpeg and len(content) <= MAX_CAPTURE_SIZE else None
 
     async def search_files(self, session, criteria):
         """Cherche des fichiers sur le poste ; ne reçoit que leurs références."""
